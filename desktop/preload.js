@@ -14,5 +14,6 @@ contextBridge.exposeInMainWorld('native', {
   deviceInfo: () => ipcRenderer.invoke('device:info'),
   secureGet: (k) => ipcRenderer.sendSync('secure:get', k),
   secureSet: (k, v) => ipcRenderer.sendSync('secure:set', k, v),
-  openExternal: (u) => ipcRenderer.invoke('app:external', u)
+  openExternal: (u) => ipcRenderer.invoke('app:external', u),
+  openAdmin: (u) => ipcRenderer.invoke('app:admin', u)
 });

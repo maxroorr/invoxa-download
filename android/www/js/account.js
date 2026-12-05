@@ -78,6 +78,7 @@ A.gate = async () => {
     }
   }
   try { A.me = await api('/api/me'); } catch (e) {}
+  if (A.me && A.me.user && A.me.user.role === 'admin') addAdminNav();
   setInterval(recheck, 6 * 3600e3);
   return { org: ST.org, license: A.license };
 };
@@ -265,6 +266,21 @@ async function signOut(silent) {
   if (!silent) location.reload();
 }
 A.signOut = signOut;
+
+/* ---------------- admin dashboard inside the app (admins only) ---------------- */
+function adminUrl() { const base = API || location.origin; return base + '/admin/#t=' + encodeURIComponent(ST.token || ''); }
+A.openAdmin = () => {
+  if (!(A.me && A.me.user && A.me.user.role === 'admin')) { IX.toast('Admin Access Only', 'err'); return; }
+  if (N && N.openAdmin) N.openAdmin(adminUrl()); else window.open(adminUrl(), '_blank', 'noopener');
+};
+function addAdminNav() {
+  const nav = $('#nav'); if (!nav || nav.querySelector('[data-admin]')) return;
+  const a = document.createElement('a'); a.className = 'nav-a'; a.href = '#'; a.dataset.admin = '1';
+  a.innerHTML = '<svg class="i"><use href="#i-gear"/></svg><span>Admin Dashboard</span>';
+  a.onclick = e => { e.preventDefault(); A.openAdmin(); };
+  const acc = nav.querySelector('[data-r="account"]'); (acc ? acc.parentNode.insertBefore(a, acc.nextSibling) : nav.appendChild(a));
+}
+A.addAdminNav = addAdminNav;
 
 /* ---------------- in-app: Plan & Account page ---------------- */
 function paintPlanChip() {

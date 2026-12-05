@@ -77,6 +77,13 @@ ipcMain.on('secure:set', (e, key, val) => {
     o[key] = val; const txt = JSON.stringify(o); fs.writeFileSync(f, safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(txt) : Buffer.from(txt)); e.returnValue = true; } catch (x) { e.returnValue = false; }
 });
 
+ipcMain.handle('app:admin', (e, u) => {
+  const ok = /^https:\/\/(invoxa\.nexorallc\.co|invoxa\.nexorallc\.workers\.dev)\/admin\//.test(String(u)); if (!ok) return false;
+  const w = new BrowserWindow({ width: 1320, height: 860, minWidth: 900, minHeight: 600, title: 'INVOXA Admin', backgroundColor: '#06110c', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'build', 'icon.ico'), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  w.loadURL(u); return true;
+});
 ipcMain.handle('app:external', (e, u) => { if (/^(https:|mailto:)/.test(String(u))) shell.openExternal(u); return true; });
 ipcMain.on('data:load', e => { try { e.returnValue = fs.existsSync(DATA_FILE) ? fs.readFileSync(DATA_FILE, 'utf8') : ''; } catch (x) { e.returnValue = ''; } });
 ipcMain.handle('data:save', (e, text) => { try { writeAtomic(DATA_FILE, text); return true; } catch (x) { return false; } });
