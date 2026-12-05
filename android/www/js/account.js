@@ -78,8 +78,8 @@ A.gate = async () => {
     }
   }
   hideShell();
-  try { A.me = await api('/api/me'); } catch (e) {}
-  if (A.me && A.me.user && A.me.user.role === 'admin') addAdminNav();
+  const loadMe = async (n) => { try { A.me = await api('/api/me'); if (A.me.user.role === 'admin') addAdminNav(); } catch (e) { if (n > 0) setTimeout(() => loadMe(n - 1), 4000); } };
+  await loadMe(3);
   setInterval(recheck, 6 * 3600e3);
   return { org: ST.org, license: A.license };
 };
@@ -299,6 +299,7 @@ IX.route && IX.route('account', async v => {
   $('#acSO', v).onclick = () => signOut();
   const ad = $('#acAD', v); if (ad) ad.onclick = () => A.openAdmin();
   let me; try { me = A.me = await api('/api/me'); } catch (e) { $('#acB', v).innerHTML = `<p class="dim">${esc(e.message)}</p>`; return; }
+  if (me.user.role === 'admin') { addAdminNav(); if (!$('#acAD', v)) { const b = document.createElement('button'); b.className = 'btn primary'; b.id = 'acAD'; b.textContent = 'Admin Dashboard'; b.onclick = () => A.openAdmin(); $('#acSO', v).before(b); } }
   const o = me.orgs.find(x => x.id === ST.org) || me.orgs[0]; A.org = o; const owner = o.role === 'owner';
   const days = o.expires ? Math.ceil((o.expires - Date.now()) / 864e5) : null;
   $('#acB', v).innerHTML = `
@@ -306,7 +307,7 @@ IX.route && IX.route('account', async v => {
     <div class="card kpi"><div class="lbl">Current Plan</div><div class="val">${esc(o.planName)}</div><div class="chg">${o.plan === 'lifetime' ? 'Never Expires' : o.active ? (days + ' Days Left · Ends ' + IX.fmtD(new Date(o.expires).toISOString().slice(0, 10))) : 'Ended'}</div></div>
     <div class="card kpi"><div class="lbl">Systems (PCs)</div><div class="val">${o.systems.used} / ${o.systems.allowed}</div><div class="chg">Phones & Browsers Are Free</div></div>
     <div class="card kpi"><div class="lbl">Business</div><div class="val" style="font-size:22px">${esc(o.name)}</div><div class="chg">${owner ? 'You Are The Owner' : 'Shared By ' + esc(o.owner?.email || '')}</div></div></div>
-   ${owner ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>${o.active && o.plan !== 'trial' ? 'Renew Or Upgrade' : 'Choose A Plan'}</h3>${o.plan === 'yearly' && o.active ? '<button class="btn sm" id="acX">Add Extra System</button>' : ''}</div>${planCards(o.plan)}</div>` : ''}
+   ${owner && !(o.plan === 'lifetime' && o.active) ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>${o.active && o.plan !== 'trial' ? 'Renew Or Upgrade' : 'Choose A Plan'}</h3>${o.plan === 'yearly' && o.active ? '<button class="btn sm" id="acX">Add Extra System</button>' : ''}</div>${planCards(o.plan)}</div>` : ''}
    <div class="grid g2">
     <div class="card"><div class="card-h"><h3>Systems & Devices</h3></div>${o.devices.map(d => `<div class="ac-row"><div><b>${esc(d.name)}</b> <span class="tag">${esc(d.platform === 'desktop' ? 'PC' : d.platform === 'mobile' ? 'Phone' : 'Web')}</span><small>${esc(d.os)} · Last Used ${new Date(d.last_seen).toLocaleString()}</small></div>${owner || d.user_id === me.user.id ? `<button class="btn sm danger" data-rm="${esc(d.id)}">Remove</button>` : ''}</div>`).join('') || '<p class="dim">No Systems Yet.</p>'}</div>
     <div class="card"><div class="card-h"><h3>Team Members</h3></div>${owner ? `<div class="row" style="flex-wrap:nowrap;margin-bottom:10px"><input class="in sm" id="tmE" type="email" placeholder="Member Email"><button class="btn sm primary" id="tmA">Give Access</button></div><p class="dim" style="font-size:13px;margin-top:0">Members sign in with their own email and work on this business. Their PCs count towards your systems.</p>` : ''}
