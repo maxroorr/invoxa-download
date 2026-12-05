@@ -1,0 +1,30 @@
+{
+ "name": "INVOXA Invoice Studio",
+ "short_name": "INVOXA",
+ "description": "Invoices, POS, stock and reports — by NEXORA LLC",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#05100b",
+ "theme_color": "#05100b",
+ "icons": [
+  {
+   "src": "brand/invoxa-icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "brand/invoxa-icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "brand/invoxa-icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

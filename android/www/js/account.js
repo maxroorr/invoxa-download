@@ -1,0 +1,351 @@
+/* INVOXA accounts: sign in / sign up with email OTP, plans & payments, signed per-system licence, team, cloud sync */
+{
+const IX = window.IX; const { $, $$, esc } = IX;
+const BUILD = window.INVOXA_BUILD || null;          // { api, platform } — absent in the free demo (artifact)
+const API = BUILD ? BUILD.api : '';
+const N = window.native || null;
+document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && /nexorallc\.co/.test(t.src || '')) t.remove(); }, true);
+const A = IX.Account = { enabled: !!BUILD, token: '', me: null, org: null, license: null, pub: null, plans: null, cfg: null };
+
+/* ---------------- secure local storage ---------------- */
+const KS = 'invoxa.acct';
+function loadStore() { try { const raw = N && N.secureGet ? N.secureGet(KS) : localStorage.getItem(KS); return raw ? JSON.parse(raw) : {}; } catch (e) { return {}; } }
+function saveStore(o) { const t = JSON.stringify(o); try { if (N && N.secureSet) N.secureSet(KS, t); else localStorage.setItem(KS, t); } catch (e) {} }
+let ST = loadStore();
+const persist = () => saveStore(ST);
+
+/* ---------------- device identity ---------------- */
+async function device() {
+  if (N && N.deviceInfo) { const d = await N.deviceInfo(); return { hash: d.hash, name: d.name, os: d.os, platform: 'desktop' }; }
+  if (!ST.dev) { ST.dev = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join(''); persist(); }
+  const ua = navigator.userAgent; const mob = BUILD.platform === 'mobile' || /Android|iPhone|iPad/i.test(ua);
+  const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows' : /Mac/i.test(ua) ? 'macOS' : 'Web';
+  return { hash: ST.dev, name: (mob ? os + ' Phone' : os + ' Browser'), os, platform: mob ? 'mobile' : 'web' };
+}
+
+/* ---------------- API ---------------- */
+async function api(path, opt = {}) {
+  let r;
+  try { r = await fetch(API + path, { method: opt.method || 'GET', headers: { 'Content-Type': 'application/json', ...(ST.token ? { Authorization: 'Bearer ' + ST.token } : {}) }, body: opt.body ? JSON.stringify(opt.body) : undefined }); }
+  catch (e) { const x = new Error('No Internet Connection. Please check your connection and try again.'); x.offline = true; throw x; }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && ST.token && !opt.noAuthReset) { ST.token = ''; persist(); }
+  if (!r.ok) { const x = new Error(j.error || 'Something went wrong.'); x.status = r.status; x.data = j; throw x; }
+  return j;
+}
+A.api = api;
+
+/* ---------------- licence verification (ECDSA P-256 signed by INVOXA Cloud) ---------------- */
+const b64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+async function verifyLicense(tok, devHash) {
+  try {
+    if (!tok || !ST.pub) return null;
+    const [body, sig] = tok.split('.');
+    const key = await crypto.subtle.importKey('jwk', ST.pub, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, b64u(sig), new TextEncoder().encode(body));
+    if (!ok) return null;
+    const p = JSON.parse(new TextDecoder().decode(b64u(body)));
+    if (p.dev !== devHash) return null;
+    return p;
+  } catch (e) { return null; }
+}
+const licValid = p => p && (p.plan === 'lifetime' || !p.exp || p.exp > Date.now());
+
+/* ---------------- gate: runs before the app opens ---------------- */
+A.gate = async () => {
+  if (!A.enabled) return { demo: true };
+  const dev = await device(); A.device = dev;
+  // public config (plans, signing key) — pin the key the first time
+  try { const pub = await api('/api/public'); A.cfg = pub; A.plans = pub.plans; if (!ST.pub) { ST.pub = pub.publicKey; persist(); } ST.cfg = pub; persist(); }
+  catch (e) { A.cfg = ST.cfg || null; A.plans = ST.cfg?.plans || null; }
+  for (;;) {
+    if (!ST.token) await authScreen();
+    try {
+      const r = await api('/api/license/activate', { method: 'POST', body: { device: dev, orgId: ST.org || undefined } });
+      if (r.ok) { const p = await verifyLicense(r.license, dev.hash); if (!p) throw new Error('Licence check failed.'); ST.lic = r.license; ST.org = r.org.id; ST.checked = Date.now(); persist(); A.org = r.org; A.license = p; break; }
+      A.org = r.org;
+      if (r.reason === 'expired') { await planScreen(true); continue; }
+      if (r.reason === 'limit') { await limitScreen(r); continue; }
+    } catch (e) {
+      if (e.offline && ST.lic) { const p = await verifyLicense(ST.lic, dev.hash); if (p && licValid(p) && Date.now() < p.chk + 4 * 864e5) { A.license = p; A.offline = true; break; } }
+      if (e.status === 401) { ST.token = ''; persist(); continue; }
+      await message('Cannot Reach INVOXA Cloud', e.message + (ST.lic ? '' : ' INVOXA needs the internet once to activate this system.'), 'Try Again');
+    }
+  }
+  try { A.me = await api('/api/me'); } catch (e) {}
+  setInterval(recheck, 6 * 3600e3);
+  return { org: ST.org, license: A.license };
+};
+async function recheck() {
+  if (!A.enabled || !ST.token) return;
+  try { const r = await api('/api/license/activate', { method: 'POST', body: { device: A.device, orgId: ST.org } });
+    if (r.ok) { const p = await verifyLicense(r.license, A.device.hash); if (p) { ST.lic = r.license; ST.checked = Date.now(); persist(); A.license = p; A.org = r.org; paintPlanChip(); } }
+    else { IX.toast(r.reason === 'expired' ? 'Your Plan Has Ended — Renew To Keep Using INVOXA.' : 'This System Is No Longer Active On Your Plan.', 'err'); setTimeout(() => location.reload(), 2500); }
+  } catch (e) {}
+}
+
+/* ---------------- full-screen auth UI ---------------- */
+function shell(inner) {
+  let el = $('#acct'); if (!el) { el = document.createElement('div'); el.id = 'acct'; document.body.appendChild(el); }
+  el.hidden = false; el.innerHTML = `<div class="ac-bg"><div class="ac-orb a"></div><div class="ac-orb b"></div></div>
+   <div class="ac-wrap"><div class="ac-side"><svg viewBox="0 0 512 512" class="ac-logo"><use href="#ix-mark"/></svg><h1>INVOXA</h1><p>Invoice Studio</p>
+     <ul><li>Invoices, Quotes And Receipts In Seconds</li><li>Quick POS With Thermal Printing</li><li>Stock, Reports And Automation</li><li>Your Data On PC, Phone And Web</li></ul>
+     <div class="ac-nx"><img src="https://www.nexorallc.co/assets/brand/logo-full-white.png" alt="NEXORA LLC"><span>Made By NEXORA LLC</span></div></div>
+   <div class="ac-card">${inner}</div></div>`;
+  return el;
+}
+const hideShell = () => { const el = $('#acct'); if (el) el.hidden = true; };
+function message(title, text, btn) { return new Promise(res => { const el = shell(`<h2>${esc(title)}</h2><p class="ac-sub">${esc(text)}</p><button class="btn primary ac-go" id="acOk">${esc(btn)}</button>`); el.querySelector('#acOk').onclick = () => res(); }); }
+function field(id, label, type = 'text', extra = '') { return `<div class="f"><label for="${id}">${label}</label><input class="in" id="${id}" type="${type}" ${extra}></div>`; }
+
+function authScreen(mode = 'signin') {
+  return new Promise(resolve => {
+    let email = '', otpPurpose = 'verify';
+    const views = {
+      signin: () => `<h2>Welcome Back</h2><p class="ac-sub">Sign In To Continue To INVOXA.</p>
+        ${field('aE', 'Email', 'email', 'autocomplete="username"')}${field('aP', 'Password', 'password', 'autocomplete="current-password"')}
+        <p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="signin">Sign In</button>
+        <div class="ac-links"><a href="#" data-v="forgot">Forgot Password?</a><a href="#" data-v="signup">Create Free Account</a></div>`,
+      signup: () => `<h2>Start Your Free Trial</h2><p class="ac-sub">${A.plans ? A.plans.trial.days : 3} Days Free. No Payment Needed.</p>
+        ${field('aN', 'Full Name', 'text', 'autocomplete="name"')}${field('aE', 'Email', 'email', 'autocomplete="email"')}${field('aPh', 'Phone / WhatsApp (Optional)', 'tel')}${field('aP', 'Password (8+ Characters, Letters And Numbers)', 'password', 'autocomplete="new-password"')}
+        <p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="signup">Create Account</button>
+        <div class="ac-links"><span>Already Have An Account?</span><a href="#" data-v="signin">Sign In</a></div>`,
+      otp: () => `<h2>Check Your Email</h2><p class="ac-sub">We Sent A 6-Digit Code To <b>${esc(email)}</b></p>
+        <div class="otp" id="otp">${'<input inputmode="numeric" maxlength="1">'.repeat(6)}</div>
+        <p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="otp">Verify</button>
+        <div class="ac-links"><a href="#" data-do="resend">Send A New Code</a><a href="#" data-v="signin">Use Another Account</a></div>`,
+      forgot: () => `<h2>Reset Password</h2><p class="ac-sub">Enter Your Email And We Will Send A Reset Code.</p>${field('aE', 'Email', 'email')}<p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="forgot">Send Code</button><div class="ac-links"><a href="#" data-v="signin">Back To Sign In</a></div>`,
+      reset: () => `<h2>Choose A New Password</h2><p class="ac-sub">Code Sent To <b>${esc(email)}</b></p>${field('aC', '6-Digit Code', 'text', 'inputmode="numeric" maxlength="6"')}${field('aP', 'New Password', 'password', 'autocomplete="new-password"')}<p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="reset">Save Password</button>`
+    };
+    const draw = v => {
+      mode = v; const el = shell(views[v]());
+      const card = el.querySelector('.ac-card'); card.classList.remove('ac-enter'); void card.offsetWidth; card.classList.add('ac-enter');
+      el.querySelector('input')?.focus();
+      const boxes = $$('#otp input', el);
+      boxes.forEach((b, i) => { b.addEventListener('input', () => { b.value = b.value.replace(/\D/g, '').slice(-1); if (b.value && boxes[i + 1]) boxes[i + 1].focus(); if (boxes.every(x => x.value)) run('otp'); });
+        b.addEventListener('keydown', e => { if (e.key === 'Backspace' && !b.value && boxes[i - 1]) boxes[i - 1].focus(); });
+        b.addEventListener('paste', e => { const t = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6); if (t.length === 6) { e.preventDefault(); boxes.forEach((x, k) => x.value = t[k]); run('otp'); } }); });
+      el.onclick = e => { const v2 = e.target.closest('[data-v]'); if (v2) { e.preventDefault(); draw(v2.dataset.v); } const d = e.target.closest('[data-do]'); if (d) { e.preventDefault(); run(d.dataset.do); } };
+      el.onkeydown = e => { if (e.key === 'Enter') { const b = el.querySelector('.ac-go'); b && run(b.dataset.do); } };
+    };
+    const err = m => { const e = $('#aErr'); if (e) { e.textContent = m; e.parentElement.classList.remove('shake'); void e.offsetWidth; e.parentElement.classList.add('shake'); } IX.sfx('err'); };
+    const busy = on => { const b = $('#acct .ac-go'); if (b) { b.disabled = on; b.classList.toggle('busy', on); } };
+    const finish = r => { ST.token = r.token; persist(); hideShell(); IX.sfx('ok'); resolve(); };
+    const run = async what => {
+      const v = id => ($('#' + id)?.value || '').trim();
+      busy(true);
+      try {
+        if (what === 'signin') { email = v('aE'); const r = await api('/api/auth/login', { method: 'POST', body: { email, password: $('#aP').value, device: A.device } }); if (r.token) return finish(r); otpPurpose = r.otp === 'login' ? 'login' : 'verify'; draw('otp'); IX.toast(r.message); }
+        else if (what === 'signup') { email = v('aE'); const r = await api('/api/auth/register', { method: 'POST', body: { name: v('aN'), email, phone: v('aPh'), password: $('#aP').value } }); otpPurpose = 'verify'; draw('otp'); IX.toast(r.message); }
+        else if (what === 'otp') { const code = $$('#otp input').map(x => x.value).join(''); if (code.length < 6) { err('Enter All 6 Digits.'); return; } const r = await api('/api/auth/verify', { method: 'POST', body: { email, code, purpose: otpPurpose, device: A.device } }); return finish(r); }
+        else if (what === 'resend') { await api('/api/auth/resend', { method: 'POST', body: { email, purpose: otpPurpose } }); IX.toast('A New Code Is On Its Way.'); }
+        else if (what === 'forgot') { email = v('aE'); await api('/api/auth/forgot', { method: 'POST', body: { email } }); draw('reset'); }
+        else if (what === 'reset') { await api('/api/auth/reset', { method: 'POST', body: { email, code: v('aC'), password: $('#aP').value } }); IX.toast('Password Changed — Please Sign In.'); draw('signin'); $('#aE').value = email; }
+      } catch (e) { err(e.message); if (what === 'otp') $$('#otp input').forEach(x => x.value = ''); }
+      finally { busy(false); }
+    };
+    draw(mode);
+  });
+}
+
+/* ---------------- plans & checkout ---------------- */
+const rs = n => 'Rs ' + Number(n || 0).toLocaleString('en-US');
+function planCards(current) {
+  const P = A.plans || {}; const rate = A.cfg?.usdt?.rate || 280;
+  const card = (k, tag, feats, hot) => { const p = P[k]; if (!p) return ''; const usd = Math.ceil(p.pkr / rate * 100) / 100;
+    return `<div class="pl ${hot ? 'hot' : ''} ${current === k ? 'cur' : ''}">${tag ? `<span class="pl-tag">${tag}</span>` : ''}<h3>${esc(p.name)}</h3>
+      <div class="pl-price">${p.official ? `<s>${rs(p.official)}</s>` : ''}<b>${rs(p.pkr)}</b><span>${k === 'monthly' ? '/ Month' : k === 'yearly' ? '/ Year' : 'One Time'}</span></div>
+      <div class="pl-usd">≈ ${usd} USDT</div><ul>${feats.map(f => `<li>${f}</li>`).join('')}</ul>
+      <button class="btn ${hot ? 'primary' : ''} pl-buy" data-plan="${k}">${current === k ? 'Renew' : 'Choose ' + esc(p.name)}</button></div>`; };
+  return `<div class="plans">
+    ${card('monthly', P.monthly?.official ? 'Launch Price' : '', [`${P.monthly?.systems || 1} System (PC)`, 'All Features Unlocked', 'Phone & Web Access', 'Cloud Sync & Backup', 'Email Support'])}
+    ${card('yearly', 'Best Value', [`${P.yearly?.systems || 2} Systems (PCs)`, `Extra System ${rs(P.yearly?.extraSystemPkr)} / Year`, 'Team Members Access', 'Phone & Web Access', 'Priority Support'], true)}
+    ${card('lifetime', 'Pay Once', [`${P.lifetime?.systems || 5} Systems (PCs)`, 'All Future Updates', 'Team Members Access', 'Phone & Web Access', 'Priority Support'])}</div>`;
+}
+function planScreen(expired) {
+  return new Promise(resolve => {
+    const el = shell(`<h2>${expired ? 'Your Plan Has Ended' : 'Choose Your Plan'}</h2><p class="ac-sub">${expired ? 'Your free trial or plan is over. Pick a plan to continue — your data is safe.' : 'Unlock INVOXA on your systems.'}</p>${planCards(A.org?.plan)}
+      <div class="ac-links"><a href="#" id="acOut">Sign Out</a><a href="#" id="acRe">I Already Paid — Check Again</a></div>`);
+    el.querySelector('.ac-wrap').classList.add('wide');
+    el.onclick = async e => {
+      const b = e.target.closest('.pl-buy'); if (b) { await checkout(b.dataset.plan); }
+      if (e.target.id === 'acOut') { e.preventDefault(); await signOut(true); resolve(); }
+      if (e.target.id === 'acRe') { e.preventDefault(); resolve(); }
+    };
+    A._planResolve = resolve;
+  });
+}
+function limitScreen(r) {
+  return new Promise(resolve => {
+    const o = r.org; const owner = o.role === 'owner';
+    const el = shell(`<h2>System Limit Reached</h2><p class="ac-sub">Your ${esc(o.planName)} plan allows ${r.allowed} system${r.allowed > 1 ? 's' : ''}. ${owner ? 'Remove an old system or add more.' : 'Ask the business owner to free a system.'}</p>
+      <div class="ac-list">${o.devices.filter(d => d.platform === 'desktop').map(d => `<div class="ac-row"><div><b>${esc(d.name)}</b><small>${esc(d.os)} · Last Used ${new Date(d.last_seen).toLocaleDateString()}</small></div>${owner ? `<button class="btn sm danger" data-rm="${esc(d.id)}">Remove</button>` : ''}</div>`).join('')}</div>
+      ${owner && o.plan === 'yearly' ? '<button class="btn primary ac-go" id="acExtra">Add Another System</button>' : owner && o.plan !== 'lifetime' ? '<button class="btn primary ac-go" id="acUp">Upgrade Plan</button>' : ''}
+      <div class="ac-links"><a href="#" id="acOut">Sign Out</a><a href="#" id="acRe">Check Again</a></div>`);
+    el.onclick = async e => {
+      const rm = e.target.closest('[data-rm]'); if (rm) { try { await api('/api/devices/' + rm.dataset.rm, { method: 'DELETE' }); IX.toast('System Removed'); resolve(); } catch (x) { IX.toast(x.message, 'err'); } }
+      if (e.target.id === 'acExtra') await checkout('extra');
+      if (e.target.id === 'acUp') { await planScreen(false); resolve(); }
+      if (e.target.id === 'acOut') { e.preventDefault(); await signOut(true); resolve(); }
+      if (e.target.id === 'acRe') { e.preventDefault(); resolve(); }
+    };
+    A._planResolve = resolve;
+  });
+}
+
+/* checkout modal: USDT (automatic) or Pakistan manual */
+async function checkout(plan) {
+  const P = A.plans; const usdtOn = A.cfg?.usdt?.enabled; let extra = 0;
+  const price = () => plan === 'extra' ? extra * P.yearly.extraSystemPkr : P[plan].pkr + (plan === 'yearly' ? extra * P.yearly.extraSystemPkr : 0);
+  const m = IX.modal({ title: plan === 'extra' ? 'Add Extra Systems' : `Buy ${P[plan].name} Plan`, size: 'wide', body: `
+    ${plan === 'yearly' || plan === 'extra' ? `<div class="f" style="margin-bottom:14px"><label>Extra Systems (${rs(P.yearly.extraSystemPkr)} Each Per Year)</label><input class="in" id="cx" type="number" min="${plan === 'extra' ? 1 : 0}" max="20" value="${plan === 'extra' ? 1 : 0}"></div>` : ''}
+    <div class="co-total"><span>Total</span><b id="cTot"></b></div>
+    <div class="co-methods">
+      <button class="co-m" data-m="usdt" ${usdtOn ? '' : 'disabled'}><b>USDT (BEP20)</b><small>${usdtOn ? 'International · Activates Automatically' : 'Not Available Right Now'}</small></button>
+      <button class="co-m" data-m="manual"><b>Pakistan Payment</b><small>JazzCash · Easypaisa · Bank · Approved By Our Team</small></button></div>
+    <div id="cBody"></div>` });
+  const upd = () => { extra = Math.max(plan === 'extra' ? 1 : 0, parseInt(m.querySelector('#cx')?.value || 0) || 0); m.querySelector('#cTot').textContent = rs(price()); };
+  m.querySelector('#cx')?.addEventListener('input', upd); upd();
+  m.querySelector('.co-methods').onclick = async e => {
+    const b = e.target.closest('.co-m'); if (!b || b.disabled) return;
+    $$('.co-m', m).forEach(x => x.classList.toggle('on', x === b));
+    const body = m.querySelector('#cBody'); body.innerHTML = '<p class="dim">Creating Your Order…</p>';
+    try {
+      const r = await api('/api/orders', { method: 'POST', body: { plan, method: b.dataset.m, extraSystems: extra } });
+      if (b.dataset.m === 'usdt') usdtView(body, r.order, m); else manualView(body, r, m);
+    } catch (x) { body.innerHTML = `<p class="ac-err">${esc(x.message)}</p>`; }
+  };
+}
+function usdtView(el, o, m) {
+  const qr = window.QRious ? new QRious({ value: o.wallet, size: 220, level: 'M' }).toDataURL() : '';
+  el.innerHTML = `<div class="co-usdt"><div>${qr ? `<img src="${qr}" alt="Wallet QR" class="co-qr">` : ''}</div><div class="grow">
+    <div class="f"><label>Send Exactly</label><div class="co-copy"><b>${esc(o.amount_usdt)} USDT</b><button class="btn sm" data-c="${esc(o.amount_usdt)}">Copy</button></div></div>
+    <div class="f"><label>Network</label><b>BNB Smart Chain (BEP20) Only</b></div>
+    <div class="f"><label>To Wallet</label><div class="co-copy"><code>${esc(o.wallet)}</code><button class="btn sm" data-c="${esc(o.wallet)}">Copy</button></div></div>
+    <p class="dim">Send the exact amount (including the last digits) so we can match it to you. Your plan activates automatically within about a minute. Order ${esc(o.ref)}.</p>
+    <div class="co-wait"><span class="spin"></span><span id="cSt">Waiting For Your Payment…</span> <span id="cT" class="dim"></span></div></div></div>`;
+  copyBtns(el);
+  const end = o.expires; const tick = setInterval(() => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); const t = el.querySelector('#cT'); if (t) t.textContent = `(${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} Left)`; }, 1000);
+  const poll = setInterval(async () => {
+    if (!el.isConnected) { clearInterval(poll); clearInterval(tick); return; }
+    try { const r = await api('/api/orders/' + o.id); if (r.order.status === 'paid') { clearInterval(poll); clearInterval(tick); paid(m); } else if (r.order.status === 'expired') { el.querySelector('#cSt').textContent = 'This Payment Window Has Ended. Start A New Order.'; clearInterval(poll); } } catch (e) {}
+  }, 12000);
+}
+function manualView(el, r, m) {
+  const o = r.order; const acc = r.manual?.accounts || [];
+  el.innerHTML = `<div class="co-man"><p class="dim">${esc(r.manual?.instructions || '')}</p>
+    <div class="co-accs">${acc.length ? acc.map(a => `<div class="co-acc"><b>${esc(a.method)}</b><span>${esc(a.title)}</span><div class="co-copy"><code>${esc(a.number)}</code><button class="btn sm" data-c="${esc(a.number)}">Copy</button></div>${a.note ? `<small>${esc(a.note)}</small>` : ''}</div>`).join('') : '<p class="dim">Payment accounts will be emailed to you shortly.</p>'}</div>
+    <div class="co-total"><span>Amount To Send</span><b>${rs(o.amount_pkr)}</b></div><p class="dim">We also emailed these details to you. Order <b>${esc(o.ref)}</b>.</p>
+    <h4 style="margin:16px 0 8px">After Paying, Submit Your Proof</h4>
+    <div class="fg c2"><div class="f"><label>Paid Using</label><select class="in" id="pM">${acc.map(a => `<option>${esc(a.method)}</option>`).join('') || '<option>JazzCash</option><option>Easypaisa</option><option>Bank Transfer</option>'}</select></div>
+    <div class="f"><label>Transaction ID / Reference</label><input class="in" id="pT"></div><div class="f"><label>Sender Name / Number</label><input class="in" id="pS"></div>
+    <div class="f"><label>Screenshot (Optional)</label><input class="in" id="pF" type="file" accept="image/*"></div></div>
+    <button class="btn primary" id="pGo" style="margin-top:12px">Submit For Approval</button></div>`;
+  copyBtns(el);
+  el.querySelector('#pGo').onclick = async () => {
+    const f = el.querySelector('#pF').files[0]; let proof = '';
+    if (f) proof = await IX.imgToData(f, 1100, 'image/jpeg', .72);
+    try { await api(`/api/orders/${o.id}/proof`, { method: 'POST', body: { txid: el.querySelector('#pT').value, sender: el.querySelector('#pS').value, payMethod: el.querySelector('#pM').value, proof } });
+      el.innerHTML = `<div class="co-done"><svg class="i" style="width:46px;height:46px;color:var(--g2)"><use href="#i-check"/></svg><h3>Submitted For Approval</h3><p class="dim">Our team will confirm your payment shortly. You will get an email, and INVOXA unlocks by itself — keep this window open or check back later.</p></div>`;
+      const poll = setInterval(async () => { if (!el.isConnected) { clearInterval(poll); return; } try { const x = await api('/api/orders/' + o.id); if (x.order.status === 'paid') { clearInterval(poll); paid(m); } if (x.order.status === 'rejected') { clearInterval(poll); el.innerHTML = `<p class="ac-err">Payment Not Confirmed: ${esc(x.order.admin_note)}</p>`; } } catch (e) {} }, 20000);
+    } catch (x) { IX.toast(x.message, 'err'); }
+  };
+}
+function copyBtns(el) { el.querySelectorAll('[data-c]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.c); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); } catch (e) {} }); }
+function paid(m) { m.close && m.close(); IX.confetti(); IX.sfx('cash'); IX.toast('Payment Received — Your Plan Is Active!'); if (A._planResolve) { const r = A._planResolve; A._planResolve = null; hideShell(); r(); } else setTimeout(() => location.reload(), 1800); }
+
+async function signOut(silent) {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+  ST.token = ''; ST.lic = ''; persist();
+  if (!silent) location.reload();
+}
+A.signOut = signOut;
+
+/* ---------------- in-app: Plan & Account page ---------------- */
+function paintPlanChip() {
+  const el = $('#planChip'); if (!el || !A.enabled) return;
+  const p = A.license; const days = p && p.exp ? Math.ceil((p.exp - Date.now()) / 864e5) : null;
+  el.hidden = false;
+  el.innerHTML = p ? `<b>${esc(A.plans?.[p.plan]?.name || p.plan)}</b><span>${p.plan === 'lifetime' ? 'Forever' : days + ' Day' + (days === 1 ? '' : 's') + ' Left'}</span>` : '';
+  el.classList.toggle('warn', days !== null && days <= 3);
+}
+A.paint = paintPlanChip;
+IX.route && IX.route('account', async v => {
+  if (!A.enabled) { v.innerHTML = IX.empty('Free Demo', 'Accounts, plans and cloud sync are available in the INVOXA app.'); return; }
+  v.innerHTML = `<div class="page-h"><div><h1>Plan & Account</h1><p>Your Plan, Systems, Team And Billing.</p></div><button class="btn" id="acSO">Sign Out</button></div><div id="acB"><p class="dim">Loading…</p></div>`;
+  $('#acSO', v).onclick = () => signOut();
+  let me; try { me = A.me = await api('/api/me'); } catch (e) { $('#acB', v).innerHTML = `<p class="dim">${esc(e.message)}</p>`; return; }
+  const o = me.orgs.find(x => x.id === ST.org) || me.orgs[0]; A.org = o; const owner = o.role === 'owner';
+  const days = o.expires ? Math.ceil((o.expires - Date.now()) / 864e5) : null;
+  $('#acB', v).innerHTML = `
+   <div class="grid g3" style="margin-bottom:16px">
+    <div class="card kpi"><div class="lbl">Current Plan</div><div class="val">${esc(o.planName)}</div><div class="chg">${o.plan === 'lifetime' ? 'Never Expires' : o.active ? (days + ' Days Left · Ends ' + IX.fmtD(new Date(o.expires).toISOString().slice(0, 10))) : 'Ended'}</div></div>
+    <div class="card kpi"><div class="lbl">Systems (PCs)</div><div class="val">${o.systems.used} / ${o.systems.allowed}</div><div class="chg">Phones & Browsers Are Free</div></div>
+    <div class="card kpi"><div class="lbl">Business</div><div class="val" style="font-size:22px">${esc(o.name)}</div><div class="chg">${owner ? 'You Are The Owner' : 'Shared By ' + esc(o.owner?.email || '')}</div></div></div>
+   ${owner ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>${o.active && o.plan !== 'trial' ? 'Renew Or Upgrade' : 'Choose A Plan'}</h3>${o.plan === 'yearly' && o.active ? '<button class="btn sm" id="acX">Add Extra System</button>' : ''}</div>${planCards(o.plan)}</div>` : ''}
+   <div class="grid g2">
+    <div class="card"><div class="card-h"><h3>Systems & Devices</h3></div>${o.devices.map(d => `<div class="ac-row"><div><b>${esc(d.name)}</b> <span class="tag">${esc(d.platform === 'desktop' ? 'PC' : d.platform === 'mobile' ? 'Phone' : 'Web')}</span><small>${esc(d.os)} · Last Used ${new Date(d.last_seen).toLocaleString()}</small></div>${owner || d.user_id === me.user.id ? `<button class="btn sm danger" data-rm="${esc(d.id)}">Remove</button>` : ''}</div>`).join('') || '<p class="dim">No Systems Yet.</p>'}</div>
+    <div class="card"><div class="card-h"><h3>Team Members</h3></div>${owner ? `<div class="row" style="flex-wrap:nowrap;margin-bottom:10px"><input class="in sm" id="tmE" type="email" placeholder="Member Email"><button class="btn sm primary" id="tmA">Give Access</button></div><p class="dim" style="font-size:13px;margin-top:0">Members sign in with their own email and work on this business. Their PCs count towards your systems.</p>` : ''}
+      ${o.team.map(t => `<div class="ac-row"><div><b>${esc(t.email)}</b><small>${t.status === 'active' ? 'Active' : 'Invited — Waiting To Sign Up'}</small></div>${owner ? `<button class="btn sm danger" data-tm="${esc(t.id)}">Remove</button>` : ''}</div>`).join('') || '<p class="dim">No Team Members Yet.</p>'}</div></div>
+   <div class="grid g2" style="margin-top:16px">
+    <div class="card"><div class="card-h"><h3>My Orders</h3></div>${me.orders.map(x => `<div class="ac-row"><div><b>${esc(x.ref)} · ${esc(x.plan)}</b><small>${new Date(x.created).toLocaleString()} · ${x.method === 'usdt' ? esc(x.amount_usdt) + ' USDT' : rs(x.amount_pkr)}${x.admin_note ? ' · ' + esc(x.admin_note) : ''}</small></div><span class="pill ${x.status === 'paid' ? 'paid' : x.status === 'rejected' || x.status === 'expired' ? 'overdue' : 'partial'}">${esc(x.status === 'review' ? 'Under Review' : x.status[0].toUpperCase() + x.status.slice(1))}</span></div>`).join('') || '<p class="dim">No Orders Yet.</p>'}</div>
+    <div class="card"><div class="card-h"><h3>Profile</h3></div><div class="fg"><div class="f"><label>Name</label><input class="in" id="pfN" value="${esc(me.user.name)}"></div><div class="f"><label>Email</label><input class="in" value="${esc(me.user.email)}" disabled></div>${owner ? `<div class="f"><label>Business Name</label><input class="in" id="pfB" value="${esc(o.name)}"></div>` : ''}
+      <div class="fg c2"><div class="f"><label>Current Password</label><input class="in" id="pfP" type="password"></div><div class="f"><label>New Password</label><input class="in" id="pfNP" type="password"></div></div><button class="btn primary" id="pfS">Save Profile</button></div>
+      <p class="dim" style="font-size:13px">Support: <a href="mailto:${esc(A.cfg?.support || 'support@nexorallc.co')}">${esc(A.cfg?.support || 'support@nexorallc.co')}</a></p></div></div>`;
+  v.onclick = async e => {
+    const b = e.target.closest('.pl-buy'); if (b) await checkout(b.dataset.plan);
+    if (e.target.id === 'acX') await checkout('extra');
+    const rm = e.target.closest('[data-rm]'); if (rm && await IX.confirm('Remove This System?', 'It will need to sign in again to use INVOXA.', 'Remove')) { try { await api('/api/devices/' + rm.dataset.rm, { method: 'DELETE' }); IX.toast('System Removed'); IX.render(); } catch (x) { IX.toast(x.message, 'err'); } }
+    const tm = e.target.closest('[data-tm]'); if (tm && await IX.confirm('Remove Team Member?', 'They lose access to this business and their systems are signed out.', 'Remove')) { try { await api('/api/team/' + tm.dataset.tm, { method: 'DELETE' }); IX.toast('Member Removed'); IX.render(); } catch (x) { IX.toast(x.message, 'err'); } }
+    if (e.target.id === 'tmA') { try { await api('/api/team', { method: 'POST', body: { email: $('#tmE').value } }); IX.toast('Access Given — We Emailed Them'); IX.render(); } catch (x) { IX.toast(x.message, 'err'); } }
+    if (e.target.id === 'pfS') { try { await api('/api/me', { method: 'PATCH', body: { name: $('#pfN').value, orgName: $('#pfB')?.value, password: $('#pfP').value || undefined, newPassword: $('#pfNP').value || undefined } }); IX.toast('Profile Saved'); } catch (x) { IX.toast(x.message, 'err'); } }
+  };
+});
+
+/* ---------------- cloud sync: owner, team, phone and web share one business ---------------- */
+const Sync = A.Sync = { dirty: new Map(), timer: 0, pulling: false };
+const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses'];
+Sync.mark = (kind, obj, del) => { if (!A.enabled || !ST.token) return; Sync.dirty.set(kind + ':' + (obj.id || 'main'), { kind, id: kind === 'settings' ? 'main' : obj.id, body: del ? null : obj, updated: obj.updatedAt || Date.now(), deleted: !!del }); clearTimeout(Sync.timer); Sync.timer = setTimeout(Sync.push, 2500); IX.setSync && IX.setSync('busy'); };
+Sync.push = async () => {
+  if (!Sync.dirty.size) return; const batch = [...Sync.dirty.values()].slice(0, 400); batch.forEach(c => Sync.dirty.delete(c.kind + ':' + (c.kind === 'settings' ? 'main' : c.id)));
+  const clean = batch.map(c => { if (c.kind === 'settings' && c.body) { const b = { ...c.body }; delete b.pinHash; return { ...c, body: b }; } return c; });
+  try { await api('/api/sync', { method: 'POST', body: { org: ST.org, changes: clean } }); IX.setSync && IX.setSync('cloud'); }
+  catch (e) { batch.forEach(c => Sync.dirty.set(c.kind + ':' + (c.kind === 'settings' ? 'main' : c.id), c)); IX.setSync && IX.setSync('local'); }
+  if (Sync.dirty.size) Sync.timer = setTimeout(Sync.push, 8000);
+};
+Sync.pull = async (first) => {
+  if (Sync.pulling || !ST.token) return; Sync.pulling = true; let changed = 0;
+  try {
+    const key = 'since_' + ST.org; let since = ST[key] || 0;
+    for (let i = 0; i < 20; i++) {
+      const r = await api(`/api/sync?org=${encodeURIComponent(ST.org)}&since=${since}`);
+      for (const rec of r.records) {
+        if (rec.kind === 'settings') { if (!rec.deleted && !Sync.dirty.has('settings:main') && (!IX.S.settings.updatedAt || rec.updated >= IX.S.settings.updatedAt)) { const pin = IX.S.settings.pinHash; IX.S.settings = IX.deepMerge(IX.defaultSettings(), rec.body); IX.S.settings.pinHash = pin; changed++; } }
+        else if (KINDS.includes(rec.kind) && !Sync.dirty.has(rec.kind + ':' + rec.id)) { const arr = IX.S[rec.kind]; const i2 = arr.findIndex(x => x.id === rec.id);
+          if (rec.deleted) { if (i2 >= 0) { arr.splice(i2, 1); changed++; } }
+          else if (i2 < 0 || (arr[i2].updatedAt || 0) <= rec.updated) { if (i2 >= 0) arr[i2] = rec.body; else arr.push(rec.body); changed++; } }
+        since = Math.max(since, rec.updated);
+      }
+      if (!r.more) break;
+    }
+    if (first && !ST[key] && IX.hasLocalData()) { // first link of this PC: upload what is already here
+      for (const k of KINDS) for (const x of IX.S[k]) Sync.mark(k, x); Sync.mark('settings', IX.S.settings);
+    }
+    ST[key] = since; persist();
+    if (changed) { IX.Store.saveLocal(); IX.Store.emit('sync'); }
+    IX.setSync && IX.setSync('cloud');
+  } catch (e) { if (e.status === 402) IX.toast('Your Plan Has Ended — Cloud Sync Is Paused.', 'err'); IX.setSync && IX.setSync('local'); }
+  Sync.pulling = false;
+};
+Sync.start = () => {
+  if (!A.enabled || !ST.token) return;
+  // hook every save/delete in the app
+  const q = IX.Store.queue.bind(IX.Store);
+  IX.Store.queue = (kind, obj, del) => { q(kind, obj, del); Sync.mark(kind, obj, del); };
+  Sync.pull(true);
+  setInterval(() => Sync.pull(), 30000);
+  window.addEventListener('focus', () => Sync.pull());
+  window.addEventListener('online', () => { Sync.push(); Sync.pull(); });
+};
+A.orgKey = () => ST.org || '';
+}

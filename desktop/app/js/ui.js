@@ -1,0 +1,246 @@
+/* INVOXA UI kit: router, toasts, modals, palette, charts, motion */
+{
+const IX = window.IX; const { $, $$, esc } = IX;
+
+/* ---------- stacked tables label their cells on phones ---------- */
+new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; const t = c.closest('table'); c.dataset.l = (t && t.rows[0] && t.rows[0].cells[i] ? t.rows[0].cells[i].textContent : ''); } }).observe(document.documentElement, { childList: true, subtree: true });
+
+/* ---------- toasts ---------- */
+IX.toast = (msg, kind = 'ok') => {
+  const el = document.createElement('div'); el.className = 'toast ' + (kind === 'err' ? 'err' : '');
+  el.innerHTML = `<span class="ti"><svg class="i" style="width:16px;height:16px"><use href="#i-${kind === 'err' ? 'x' : 'check'}"/></svg></span><div>${esc(msg)}</div>`;
+  $('#toasts').appendChild(el); IX.sfx(kind === 'err' ? 'err' : 'pop');
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 320); }, 3200);
+};
+
+/* ---------- modal ---------- */
+IX.modal = ({ title, body, foot, size = '', onClose, cls = '' }) => {
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal ${size} ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title || 'Dialog')}">
+    ${title ? `<div class="modal-h"><h3>${esc(title)}</h3><button class="icon-btn" data-x aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>` : ''}
+    <div class="modal-b">${body || ''}</div>${foot ? `<div class="modal-f">${foot}</div>` : ''}</div>`;
+  const close = () => { bg.remove(); document.removeEventListener('keydown', key); onClose && onClose(); };
+  const key = e => { if (e.key === 'Escape' && bg === $('#modalRoot').lastElementChild) close(); };
+  bg.addEventListener('mousedown', e => { if (e.target === bg) close(); });
+  bg.querySelector('[data-x]')?.addEventListener('click', close);
+  document.addEventListener('keydown', key);
+  $('#modalRoot').appendChild(bg);
+  const m = bg.querySelector('.modal'); m.close = close;
+  setTimeout(() => m.querySelector('input:not([type=hidden]),select,textarea')?.focus(), 60);
+  return m;
+};
+IX.confirm = (title, text, okLabel = 'Confirm', danger = true) => new Promise(res => {
+  let done = false;
+  const m = IX.modal({ title, body: `<p class="muted" style="margin:0">${esc(text)}</p>`,
+    foot: `<button class="btn" data-no>Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" data-yes>${esc(okLabel)}</button>`,
+    onClose: () => { if (!done) res(false); } });
+  m.querySelector('[data-no]').onclick = () => m.close();
+  m.querySelector('[data-yes]').onclick = () => { done = true; m.close(); res(true); };
+});
+
+/* ---------- confetti ---------- */
+IX.confetti = () => {
+  const c = $('#confetti'); const x = c.getContext('2d'); c.width = innerWidth; c.height = innerHeight;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cols = ['#00a862', '#3cf0a0', '#f2a900', '#ffffff', '#19d27f', '#2f7cf6'];
+  const ps = Array.from({ length: 160 }, () => ({ x: innerWidth / 2 + (Math.random() - .5) * 200, y: innerHeight * .45, vx: (Math.random() - .5) * 16, vy: -Math.random() * 16 - 6, s: Math.random() * 7 + 4, r: Math.random() * 6, vr: (Math.random() - .5) * .4, c: cols[Math.random() * cols.length | 0], l: 1 }));
+  let f = 0;
+  (function step() {
+    x.clearRect(0, 0, c.width, c.height); f++;
+    for (const p of ps) { p.vy += .45; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr; p.l -= .006;
+      x.save(); x.globalAlpha = Math.max(0, p.l); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); x.restore(); }
+    if (f < 170) requestAnimationFrame(step); else x.clearRect(0, 0, c.width, c.height);
+  })();
+};
+
+/* ---------- motion helpers ---------- */
+IX.countUp = (root = document) => {
+  $$('[data-count]', root).forEach(el => {
+    const to = parseFloat(el.dataset.count) || 0; const fmt = el.dataset.fmt || 'money'; const t0 = performance.now(); const dur = 1100;
+    const f = v => fmt === 'money' ? IX.money(v) : fmt === 'int' ? Math.round(v).toLocaleString() : fmt === 'pct' ? v.toFixed(1) + '%' : IX.fmtN(v);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = f(to); return; }
+    (function tick(n) { const k = Math.min(1, (n - t0) / dur); const e = 1 - Math.pow(1 - k, 4); el.textContent = f(to * e); if (k < 1) requestAnimationFrame(tick); })(t0);
+  });
+};
+IX.tilt = (root = document) => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(hover: none)').matches) return;
+  $$('.tilt', root).forEach(el => {
+    el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width - .5, py = (e.clientY - r.top) / r.height - .5;
+      el.style.transform = `perspective(900px) rotateY(${px * 7}deg) rotateX(${-py * 7}deg) translateZ(4px)`; });
+    el.addEventListener('mouseleave', () => el.style.transform = '');
+  });
+};
+
+/* ---------- charts (SVG at real pixel size) ---------- */
+const ros = new Set();
+IX.chart = (host, drawFn) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); host.appendChild(svg);
+  const draw = () => { const W = host.clientWidth, H = host.clientHeight; if (!W || !H) return; svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = drawFn(W, H); };
+  const ro = new ResizeObserver(draw); ro.observe(host); ros.add(ro); draw();
+  return { redraw: draw };
+};
+IX.disposeCharts = () => { for (const r of ros) r.disconnect(); ros.clear(); };
+
+const niceMax = v => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
+/* area/line chart: series [{name,color,values,area}] labels [] */
+IX.lineChart = (host, labels, series, opt = {}) => IX.chart(host, (W, H) => {
+  const small = W < 520; const pl = small ? 8 : 58, pr = 12, pt = 14, pb = 28;
+  const max = niceMax(Math.max(1, ...series.flatMap(s => s.values)) * 1.05);
+  const x = i => pl + (labels.length < 2 ? (W - pl - pr) / 2 : i * (W - pl - pr) / (labels.length - 1)); const y = v => pt + (H - pt - pb) * (1 - v / max);
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const v = max * k / 4; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="${k ? '3 5' : ''}"/>`;
+    if (!small) g += `<text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--ink3)">${esc(IX.short(v).replace(IX.S.settings.symbol + ' ', ''))}</text>`; }
+  const step = Math.ceil(labels.length / (W / 70));
+  labels.forEach((l, i) => { if (i % step === 0) g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--ink3)">${esc(l)}</text>`; });
+  series.forEach((s, si) => {
+    const pts = s.values.map((v, i) => [x(i), y(v)]);
+    const d = pts.map((p, i) => { if (!i) return `M${p[0]},${p[1]}`; const p0 = pts[i - 1]; const cx = (p0[0] + p[0]) / 2; return `C${cx},${p0[1]} ${cx},${p[1]} ${p[0]},${p[1]}`; }).join('');
+    const id = 'ga' + si + Math.random().toString(36).slice(2, 6);
+    if (s.area) g += `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".35"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
+      <path d="${d}L${x(pts.length - 1)},${y(0)}L${x(0)},${y(0)}Z" fill="url(#${id})" style="animation:fade 1.2s both"/>`;
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2.6}" stroke-linecap="round" class="draw" style="--len:4000" ${s.dash ? 'stroke-dasharray="6 6"' : ''}/>`;
+    if (!small) pts.forEach((p, i) => { g += `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--card)" stroke="${s.color}" stroke-width="2"><title>${esc(labels[i])}: ${esc(IX.money(s.values[i]))}</title></circle>`; });
+  });
+  return g;
+});
+/* grouped bars */
+IX.barChart = (host, labels, series) => IX.chart(host, (W, H) => {
+  const small = W < 520; const pl = small ? 6 : 58, pr = 8, pt = 12, pb = 28;
+  const max = niceMax(Math.max(1, ...series.flatMap(s => s.values)) * 1.05); const y = v => pt + (H - pt - pb) * (1 - v / max);
+  const bw = (W - pl - pr) / labels.length; const inner = Math.min(bw * .72, 46); const each = inner / series.length;
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const v = max * k / 4; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="${k ? '3 5' : ''}"/>`;
+    if (!small) g += `<text x="${pl - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--ink3)">${esc(IX.short(v).replace(IX.S.settings.symbol + ' ', ''))}</text>`; }
+  const step = Math.ceil(labels.length / (W / 56));
+  labels.forEach((l, i) => {
+    const x0 = pl + i * bw + (bw - inner) / 2;
+    series.forEach((s, si) => { const v = s.values[i]; const h = Math.max(0, y(0) - y(v));
+      g += `<rect x="${x0 + si * each + 1}" y="${y(v)}" width="${Math.max(2, each - 2)}" height="${h}" rx="${Math.min(6, each / 2)}" fill="${s.color}" class="bar-grow" style="animation-delay:${i * 40}ms;transform-box:fill-box"><title>${esc(l)} · ${esc(s.name)}: ${esc(IX.money(v))}</title></rect>`; });
+    if (i % step === 0) g += `<text x="${pl + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--ink3)">${esc(l)}</text>`;
+  });
+  return g;
+});
+/* donut */
+IX.donut = (host, parts, center) => IX.chart(host, (W, H) => {
+  const R = Math.min(W, H) / 2 - 6, r = R * .68, cx = W / 2, cy = H / 2; const tot = parts.reduce((a, p) => a + p.value, 0) || 1;
+  let a0 = -Math.PI / 2, g = '';
+  if (!parts.some(p => p.value)) g += `<circle cx="${cx}" cy="${cy}" r="${(R + r) / 2}" fill="none" stroke="var(--line)" stroke-width="${R - r}"/>`;
+  parts.forEach((p, i) => { if (!p.value) return; const a1 = a0 + p.value / tot * Math.PI * 2 - .015; const big = a1 - a0 > Math.PI ? 1 : 0;
+    const P = (a, rr) => `${cx + rr * Math.cos(a)},${cy + rr * Math.sin(a)}`;
+    g += `<path d="M${P(a0, R)}A${R},${R} 0 ${big} 1 ${P(a1, R)}L${P(a1, r)}A${r},${r} 0 ${big} 0 ${P(a0, r)}Z" fill="${p.color}" style="animation:fade .6s ${i * 120}ms both"><title>${esc(p.name)}: ${esc(IX.money(p.value))}</title></path>`; a0 = a1 + .015; });
+  if (center) g += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-family="Space Grotesk" font-weight="600" font-size="${Math.max(14, R * .26)}" fill="var(--ink)">${esc(center[0])}</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11" fill="var(--ink3)">${esc(center[1])}</text>`;
+  return g;
+});
+IX.spark = (values, color = '#00a862') => {
+  const W = 160, H = 46, max = Math.max(1, ...values), min = Math.min(0, ...values);
+  const pts = values.map((v, i) => [i * W / Math.max(1, values.length - 1), H - 4 - (v - min) / (max - min || 1) * (H - 10)]);
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}L${W},${H}L0,${H}Z" fill="${color}" opacity=".12"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" class="draw" style="--len:600"/></svg>`;
+};
+
+/* ---------- autocomplete ---------- */
+IX.autocomplete = (input, source, onPick, opt = {}) => {
+  const wrap = input.parentElement; wrap.classList.add('ac'); let list = null, idx = 0, items = [];
+  const close = () => { list && list.remove(); list = null; };
+  const open = () => {
+    items = source(input.value.trim().toLowerCase()).slice(0, 30); close();
+    if (!items.length && !opt.create) return;
+    list = document.createElement('div'); list.className = 'ac-list';
+    list.innerHTML = items.map((it, i) => `<div class="ac-it ${i === idx ? 'on' : ''}" data-i="${i}"><span>${esc(it.label)}</span><small>${esc(it.hint || '')}</small></div>`).join('')
+      + (opt.create && input.value.trim() ? `<div class="ac-it" data-new><span>+ ${esc(opt.create)} “${esc(input.value.trim())}”</span></div>` : '');
+    list.addEventListener('mousedown', e => { e.preventDefault(); const t = e.target.closest('.ac-it'); if (!t) return; if (t.dataset.new !== undefined) { opt.onCreate && opt.onCreate(input.value.trim()); close(); return; } onPick(items[+t.dataset.i]); close(); });
+    wrap.appendChild(list);
+  };
+  input.addEventListener('input', () => { idx = 0; open(); });
+  input.addEventListener('focus', () => { idx = 0; open(); });
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('keydown', e => {
+    if (!list) return;
+    if (e.key === 'ArrowDown') { idx = Math.min(items.length - 1, idx + 1); e.preventDefault(); open(); }
+    else if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); e.preventDefault(); open(); }
+    else if (e.key === 'Enter' && items[idx]) { e.preventDefault(); onPick(items[idx]); close(); }
+    else if (e.key === 'Escape') close();
+  });
+};
+
+/* ---------- router ---------- */
+IX.routes = {};
+IX.route = (name, render) => IX.routes[name] = render;
+IX.go = (name) => { if (location.hash !== '#' + name) location.hash = name; else IX.render(); };
+IX.current = () => (location.hash || '#dashboard').slice(1).split('-')[0] || 'dashboard';
+IX.render = () => {
+  const name = IX.current(); const fn = IX.routes[name] || IX.routes.dashboard;
+  IX.disposeCharts(); IX.fx3d && IX.fx3d.stop();
+  const v = $('#view'); v.classList.remove('view-in'); void v.offsetWidth;
+  v.innerHTML = ''; IX.onData = null; fn(v); v.classList.add('view-in');
+  IX.countUp(v); IX.tilt(v);
+  $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === name));
+  $('#side').classList.remove('open');
+  IX.updateBadges();
+};
+
+const NAV = [
+  ['', [['dashboard', 'Dashboard', 'home']]],
+  ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['payments', 'Payments', 'cash']]],
+  ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
+  ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
+  ['Insights', [['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']]],
+  ...(window.INVOXA_BUILD ? [['Account', [['account', 'Plan & Account', 'star']]]] : [])
+];
+IX.buildNav = () => {
+  $('#nav').innerHTML = NAV.map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
+    `<a class="nav-a" href="#${r}" data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('');
+};
+IX.alerts = () => {
+  const out = []; const t = IX.today(); const s = IX.S.settings;
+  for (const d of IX.S.docs) { if (!IX.DOC_TYPES[d.type]?.sale) continue; if (IX.status(d) === 'overdue') out.push({ kind: 'overdue', doc: d, days: IX.daysBetween(d.due, t) }); }
+  const sm = IX.stockMap();
+  for (const p of IX.S.products) { if (p.service) continue; const q = sm.get(p.id) || 0; const lvl = p.low ?? s.lowStock; if (q <= lvl) out.push({ kind: 'stock', p, q });
+    if (p.expiry && IX.daysBetween(t, p.expiry) <= s.expiryWarnDays) out.push({ kind: 'expiry', p, days: IX.daysBetween(t, p.expiry) }); }
+  for (const d of IX.S.docs) { if (!IX.DOC_TYPES[d.type]?.sale && d.type === 'bill' && IX.status(d) === 'overdue') out.push({ kind: 'billdue', doc: d, days: IX.daysBetween(d.due, t) }); }
+  return out;
+};
+IX.updateBadges = () => {
+  const al = IX.alerts(); const bc = $('#bellCount'); bc.hidden = !al.length; bc.textContent = al.length;
+  const od = IX.S.docs.filter(d => d.type === 'invoice' && IX.status(d) === 'overdue').length;
+  const low = al.filter(a => a.kind === 'stock').length;
+  const set = (r, n, hot) => { const el = document.querySelector(`[data-cnt="${r}"]`); if (!el) return; el.hidden = !n; el.textContent = n; el.classList.toggle('hot', !!hot); };
+  set('invoices', od, true); set('products', low, true);
+  set('quotes', IX.S.docs.filter(d => d.type === 'quote' && IX.status(d) === 'open').length);
+};
+
+/* ---------- command palette ---------- */
+IX.palette = () => {
+  const cmds = [
+    ['New Invoice', 'Alt+N', () => IX.newDoc('invoice')], ['New Quotation', 'Alt+Q', () => IX.newDoc('quote')], ['New Sales Receipt', '', () => IX.newDoc('receipt')],
+    ['New Proforma Invoice', '', () => IX.newDoc('proforma')], ['New Credit Note', '', () => IX.newDoc('credit')], ['New Delivery Note', '', () => IX.newDoc('delivery')],
+    ['New Purchase Order', '', () => IX.newDoc('po')], ['New Purchase Bill', '', () => IX.newDoc('bill')], ['New Customer', 'Alt+C', () => IX.editParty('customers')],
+    ['New Product', 'Alt+P', () => IX.editProduct()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
+    ...['dashboard', 'invoices', 'quotes', 'recurring', 'payments', 'customers', 'suppliers', 'products', 'purchases', 'expenses', 'reports', 'settings'].map(r => ['Go To ' + r[0].toUpperCase() + r.slice(1), '', () => IX.go(r)]),
+    ['Backup Data (JSON)', '', () => IX.backup()], ['Thermal Printer Settings', '', () => { location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 50); }]
+  ];
+  const m = IX.modal({ body: `<input class="in" id="palIn" placeholder="Type A Command, Invoice No., Customer Or Product…" autocomplete="off"><div class="pal-list" id="palList"></div>`, cls: 'pal' });
+  m.querySelector('.modal-b').style.padding = 0;
+  const inp = m.querySelector('#palIn'), list = m.querySelector('#palList'); let idx = 0, flat = [];
+  const draw = () => {
+    const q = inp.value.trim().toLowerCase(); flat = [];
+    const groups = [['Actions', cmds.filter(c => !q || c[0].toLowerCase().includes(q)).slice(0, q ? 8 : 10).map(c => ({ l: c[0], k: c[1], fn: c[2] }))]];
+    if (q) {
+      groups.push(['Documents', IX.S.docs.filter(d => (d.number + ' ' + (IX.party(d).name || '')).toLowerCase().includes(q)).slice(0, 8).map(d => ({ l: `${d.number} · ${IX.party(d).name || ''}`, k: IX.money(IX.calc(d).total), fn: () => IX.viewDoc(d.id) }))]);
+      groups.push(['Customers', IX.S.customers.filter(c => (c.name + ' ' + (c.phone || '') + (c.company || '')).toLowerCase().includes(q)).slice(0, 6).map(c => ({ l: c.name, k: c.phone || '', fn: () => IX.viewParty('customers', c.id) }))]);
+      groups.push(['Products', IX.S.products.filter(p => (p.name + ' ' + (p.sku || '') + (p.barcode || '')).toLowerCase().includes(q)).slice(0, 6).map(p => ({ l: p.name, k: IX.money(p.price), fn: () => IX.editProduct(p.id) }))]);
+    }
+    list.innerHTML = groups.filter(g => g[1].length).map(([h, its]) => `<div class="pal-g">${h}</div>` + its.map(it => { flat.push(it); const i = flat.length - 1; return `<div class="pal-it ${i === idx ? 'on' : ''}" data-i="${i}"><span>${esc(it.l)}</span><span class="k">${esc(it.k)}</span></div>`; }).join('')).join('') || '<div class="empty">No Matches</div>';
+  };
+  const run = i => { const it = flat[i]; if (!it) return; m.close(); it.fn(); };
+  inp.addEventListener('input', () => { idx = 0; draw(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { idx = Math.min(flat.length - 1, idx + 1); draw(); e.preventDefault(); } if (e.key === 'ArrowUp') { idx = Math.max(0, idx - 1); draw(); e.preventDefault(); } if (e.key === 'Enter') run(idx); });
+  list.addEventListener('click', e => { const t = e.target.closest('.pal-it'); if (t) run(+t.dataset.i); });
+  draw();
+};
+
+/* ---------- empty state art ---------- */
+IX.emptyArt = () => `<svg class="big" viewBox="0 0 120 120"><ellipse cx="60" cy="108" rx="34" ry="6" fill="var(--line)"/><g transform="rotate(-8 60 60)"><rect x="32" y="18" width="56" height="74" rx="8" fill="var(--card2)" stroke="var(--line2)"/></g><rect x="34" y="16" width="56" height="74" rx="8" fill="var(--card)" stroke="var(--line2)"/><rect x="42" y="28" width="26" height="5" rx="2.5" fill="var(--g)"/><rect x="42" y="40" width="40" height="4" rx="2" fill="var(--line2)"/><rect x="42" y="50" width="34" height="4" rx="2" fill="var(--line2)"/><rect x="42" y="60" width="40" height="4" rx="2" fill="var(--line2)"/><rect x="56" y="74" width="26" height="7" rx="3.5" fill="var(--mist)" stroke="var(--g)"/></svg>`;
+IX.empty = (title, text, btn) => `<div class="empty">${IX.emptyArt()}<h3>${esc(title)}</h3><p>${esc(text)}</p>${btn || ''}</div>`;
+IX.pill = s => `<span class="pill ${s}">${esc(IX.statusLabel(s))}</span>`;
+}

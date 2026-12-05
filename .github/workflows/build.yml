@@ -1,0 +1,67 @@
+name: Build INVOXA Apps
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Package Installer
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: desktop/dist/INVOXA-Setup.exe }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Install Image Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+      - name: Prepare Android Project
+        working-directory: android
+        run: |
+          npm install --no-audit --no-fund
+          if [ -n "${{ secrets.INVOXA_KEYSTORE_B64 }}" ]; then echo "${{ secrets.INVOXA_KEYSTORE_B64 }}" | base64 -d > invoxa-release.jks; \
+          else keytool -genkeypair -keystore invoxa-release.jks -alias invoxa -keyalg RSA -keysize 2048 -validity 10000 -storepass invoxa-nexora-2026 -keypass invoxa-nexora-2026 -dname "CN=INVOXA, O=NEXORA LLC, C=PK"; fi
+          ./prepare.sh
+      - name: Build APK
+        working-directory: android/android
+        env:
+          INVOXA_KEYSTORE_PASS: ${{ secrets.INVOXA_KEYSTORE_PASS }}
+        run: |
+          [ -n "$INVOXA_KEYSTORE_PASS" ] || unset INVOXA_KEYSTORE_PASS
+          chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../../INVOXA-Android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: INVOXA-Android.apk }
+
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then TAG="build-$(date +%Y%m%d-%H%M)"; fi
+          gh release create "$TAG" out/INVOXA-Setup.exe out/INVOXA-Android.apk --repo "$GITHUB_REPOSITORY" --title "INVOXA $TAG" --notes "INVOXA Invoice Studio — Windows installer and Android app. Made by NEXORA LLC." --latest

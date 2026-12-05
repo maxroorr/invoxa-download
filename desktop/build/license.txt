@@ -1,0 +1,12 @@
+INVOXA Invoice Studio - Free License
+Copyright (c) 2026 NEXORA LLC. All rights reserved.
+
+INVOXA Invoice Studio is free software for personal and business use.
+
+1. You may install and use INVOXA on any number of your own computers at no cost.
+2. You may not sell, rent or redistribute INVOXA as your own product.
+3. Your business data stays on your computer. INVOXA does not send your invoices, customers or products anywhere.
+4. INVOXA is provided "as is", without warranty of any kind. Please keep regular backups of your data
+   (INVOXA also makes an automatic daily backup in Documents\INVOXA\Backups).
+
+Made by NEXORA LLC - https://www.nexorallc.co

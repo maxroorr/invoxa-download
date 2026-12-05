@@ -1,0 +1,549 @@
+/* INVOXA documents: lists, editor with live preview, viewer, payments, printing, POS, recurring */
+{
+const IX = window.IX; const { $, $$, esc, num } = IX;
+const T = IX.DOC_TYPES;
+
+/* ================= LISTS ================= */
+function docList(v, types, opt) {
+  let filter = opt.filter || 'all', q = '', range = 'all';
+  v.innerHTML = `<div class="page-h"><div><h1>${esc(opt.title)}</h1><p>${esc(opt.sub)}</p></div>
+    <div class="row">${opt.buttons}</div></div>
+    <div class="row" style="margin-bottom:14px"><div class="seg" id="fseg"></div><div class="grow"></div>
+      <select class="in sm" id="rng" style="width:auto"><option value="all">All Time</option><option value="month">This Month</option><option value="lastmonth">Last Month</option><option value="quarter">This Quarter</option><option value="year">This Year</option></select>
+      <div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Number, Customer…"></div>
+      <button class="btn sm" id="csv"><svg class="i"><use href="#i-pdf"/></svg>Export CSV</button></div>
+    <div id="sum" class="grid g4" style="margin-bottom:14px"></div><div id="lst"></div>`;
+  const segs = opt.segs;
+  const seg = $('#fseg', v); seg.innerHTML = segs.map(([k, l]) => `<button data-k="${k}" class="${k === filter ? 'on' : ''}">${l}</button>`).join('');
+  seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; filter = b.dataset.k; $$('button', seg).forEach(x => x.classList.toggle('on', x === b)); draw(); IX.sfx('tap'); };
+  $('#q', v).oninput = e => { q = e.target.value.toLowerCase(); draw(); };
+  $('#rng', v).onchange = e => { range = e.target.value; draw(); };
+  const inRange = d => { if (range === 'all') return true; const [a, b] = IX.rangeDates(range); return d.date >= a && d.date <= b; };
+  const rows = () => IX.S.docs.filter(d => types.includes(d.type) && inRange(d)).filter(d => {
+    const st = IX.status(d); if (filter !== 'all' && !(filter === st || filter === d.type || (filter === 'unpaid' && ['sent', 'partial', 'overdue'].includes(st)))) return false;
+    if (!q) return true; return (d.number + ' ' + (IX.party(d).name || '') + ' ' + (d.po || '')).toLowerCase().includes(q);
+  }).sort((a, b) => (b.date + b.number).localeCompare(a.date + a.number));
+  const draw = () => {
+    const list = rows(); const all = IX.S.docs.filter(d => types.includes(d.type) && inRange(d) && !d.void && d.status !== 'draft');
+    const tot = all.reduce((a, d) => a + IX.calc(d).total * (d.type === 'credit' ? -1 : 1), 0);
+    const paid = all.reduce((a, d) => a + IX.calc(d).paid * (d.type === 'credit' ? -1 : 1), 0);
+    const od = all.filter(d => IX.status(d) === 'overdue').reduce((a, d) => a + IX.calc(d).due, 0);
+    $('#sum', v).innerHTML = [[opt.kpi || 'Total Value', tot, 'doc'], ['Collected', paid, 'check'], ['Outstanding', tot - paid, 'wallet'], ['Overdue', od, 'bell']].map(([l, n, ic], i) =>
+      `<div class="card kpi tilt ${i === 3 ? 'coral' : ''}"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-${ic}"/></svg></span>${l}</div><div class="val money" data-count="${n}">${esc(IX.money(n))}</div></div>`).join('');
+    IX.countUp($('#sum', v));
+    $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Number</th><th>${opt.party || 'Customer'}</th><th>Date</th><th>Due</th><th>Status</th><th class="r">Total</th><th class="r">Balance</th><th></th></tr></thead><tbody>
+      ${list.slice(0, 400).map(d => { const c = IX.calc(d); const st = IX.status(d); return `<tr class="click" data-id="${d.id}"><td><b>${esc(d.number)}</b>${types.length > 1 ? `<br><span class="tag">${esc(T[d.type].label)}</span>` : ''}${d.recurring?.active ? ' <span class="tag">Recurring</span>' : ''}</td><td>${esc(IX.party(d).name || '—')}</td><td>${esc(IX.fmtD(d.date, 'DD MMM YYYY'))}</td><td>${d.due ? esc(IX.fmtD(d.due, 'DD MMM YYYY')) : '—'}</td><td>${IX.pill(st)}</td><td class="r money">${esc(IX.money(c.total))}</td><td class="r money">${T[d.type].pay ? esc(IX.money(c.due)) : '—'}</td>
+        <td class="r"><button class="btn sm ghost" data-quick="${d.id}" aria-label="Quick Actions"><svg class="i"><use href="#i-dots"/></svg></button></td></tr>`; }).join('')}
+      </tbody></table></div>${list.length > 400 ? '<p class="dim">Showing The Latest 400 — Use Search Or Date Range To Narrow.</p>' : ''}`
+      : IX.empty(opt.emptyT, opt.emptyX, `<button class="btn primary" data-new="${types[0]}"><svg class="i"><use href="#i-plus"/></svg>Create ${esc(T[types[0]].label)}</button>`);
+  };
+  v.addEventListener('click', e => {
+    const qk = e.target.closest('[data-quick]'); if (qk) { e.stopPropagation(); quickMenu(qk, qk.dataset.quick); return; }
+    const tr = e.target.closest('tr[data-id]'); if (tr) IX.viewDoc(tr.dataset.id);
+    const nb = e.target.closest('[data-new]'); if (nb) IX.newDoc(nb.dataset.new);
+  });
+  $('#csv', v).onclick = () => { const list = rows(); IX.saveFile(`${opt.title.replace(/\s/g, '-')}-${IX.today()}.csv`, IX.toCSV([['Type', 'Number', 'Party', 'Date', 'Due', 'Status', 'Subtotal', 'Discount', 'Tax', 'Total', 'Paid', 'Balance'], ...list.map(d => { const c = IX.calc(d); return [T[d.type].label, d.number, IX.party(d).name, d.date, d.due || '', IX.statusLabel(IX.status(d)), IX.round(c.gross), IX.round(c.discount), IX.round(c.tax), IX.round(c.total), IX.round(c.paid), IX.round(c.due)]; })]), 'text/csv'); };
+  IX.onData = draw;
+  draw();
+}
+function quickMenu(btn, id) {
+  const d = IX.get('docs', id); if (!d) return; const t = T[d.type];
+  const acts = [['View', () => IX.viewDoc(id)], ['Edit', () => IX.editDoc(id)], ['Print A4', () => IX.printDoc(d, 'a4')], ['Print Thermal', () => IX.printDoc(d, 'thermal')], ['Download PDF', () => IX.pdfDoc(d)]];
+  if (t.pay && IX.calc(d).due > 0) acts.splice(2, 0, ['Record Payment', () => IX.payModal(d)]);
+  acts.push(['Duplicate', () => IX.duplicate(d)]);
+  const m = IX.modal({ title: d.number, body: `<div style="display:grid;gap:6px">${acts.map((a, i) => `<button class="btn" data-i="${i}" style="justify-content:flex-start">${esc(a[0])}</button>`).join('')}</div>` });
+  m.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { m.close(); acts[+b.dataset.i][1](); } });
+}
+IX.rangeDates = (k) => {
+  const d = new Date(), y = d.getFullYear(), m = d.getMonth(); const f = IX.ymd;
+  switch (k) {
+    case 'today': return [IX.today(), IX.today()];
+    case 'week': { const s = new Date(d); s.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return [f(s), IX.today()]; }
+    case 'month': return [f(new Date(y, m, 1)), f(new Date(y, m + 1, 0))];
+    case 'lastmonth': return [f(new Date(y, m - 1, 1)), f(new Date(y, m, 0))];
+    case 'quarter': { const q = Math.floor(m / 3) * 3; return [f(new Date(y, q, 1)), f(new Date(y, q + 3, 0))]; }
+    case 'lastquarter': { const q = Math.floor(m / 3) * 3 - 3; return [f(new Date(y, q, 1)), f(new Date(y, q + 3, 0))]; }
+    case 'year': return [f(new Date(y, 0, 1)), f(new Date(y, 11, 31))];
+    case 'lastyear': return [f(new Date(y - 1, 0, 1)), f(new Date(y - 1, 11, 31))];
+    case '30': return [IX.addDays(IX.today(), -29), IX.today()];
+    case '90': return [IX.addDays(IX.today(), -89), IX.today()];
+    case '365': return [IX.addDays(IX.today(), -364), IX.today()];
+    default: return ['0000-01-01', '9999-12-31'];
+  }
+};
+
+IX.route('invoices', v => docList(v, ['invoice', 'receipt', 'credit', 'delivery'], {
+  title: 'Invoices', sub: 'Every Sale In One Place — Invoices, Receipts, Credit Notes And Delivery Notes.', kpi: 'Total Billed', emptyT: 'No Invoices Yet', emptyX: 'Create Your First Invoice In Under A Minute — It Is Free Forever.',
+  buttons: `<button class="btn" data-new="receipt"><svg class="i"><use href="#i-receipt"/></svg>Sales Receipt</button><button class="btn" data-new="credit">Credit Note</button><button class="btn primary" data-new="invoice"><svg class="i"><use href="#i-plus"/></svg>New Invoice</button>`,
+  segs: [['all', 'All'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['partial', 'Partially Paid'], ['paid', 'Paid'], ['draft', 'Drafts'], ['receipt', 'Receipts'], ['credit', 'Credit Notes'], ['delivery', 'Delivery Notes']]
+}));
+IX.route('quotes', v => docList(v, ['quote', 'proforma'], {
+  title: 'Quotations', sub: 'Quotes And Proforma Invoices — Convert To An Invoice With One Click.', kpi: 'Quoted Value', emptyT: 'No Quotations Yet', emptyX: 'Send A Professional Quote, Then Turn It Into An Invoice Instantly.',
+  buttons: `<button class="btn" data-new="proforma">New Proforma</button><button class="btn primary" data-new="quote"><svg class="i"><use href="#i-plus"/></svg>New Quotation</button>`,
+  segs: [['all', 'All'], ['open', 'Open'], ['accepted', 'Accepted'], ['declined', 'Declined'], ['converted', 'Converted'], ['quote', 'Quotations'], ['proforma', 'Proforma']]
+}));
+IX.route('purchases', v => docList(v, ['bill', 'po', 'preturn'], {
+  title: 'Purchases', sub: 'Purchase Orders, Supplier Bills And Returns — Stock Updates Automatically.', kpi: 'Total Purchased', party: 'Supplier', emptyT: 'No Purchases Yet', emptyX: 'Record A Supplier Bill To Add Stock And Track What You Owe.',
+  buttons: `<button class="btn" data-new="preturn">Purchase Return</button><button class="btn" data-new="po">Purchase Order</button><button class="btn primary" data-new="bill"><svg class="i"><use href="#i-plus"/></svg>New Purchase Bill</button>`,
+  segs: [['all', 'All'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['bill', 'Bills'], ['po', 'Orders'], ['preturn', 'Returns']]
+}));
+
+/* ================= EDITOR ================= */
+const blankItem = () => ({ id: IX.uid('l'), pid: '', name: '', desc: '', qty: 1, unit: 'Pcs', price: 0, cost: 0, disc: 0, discType: 'pct', tax: IX.S.settings.defaultTax, sku: '' });
+IX.newDoc = (type = 'invoice', preset = {}) => {
+  const s = IX.S.settings; const t = T[type];
+  const doc = { id: '', type, number: IX.nextNumber(type), date: IX.today(), due: t.pay || type === 'quote' ? IX.addDays(IX.today(), type === 'receipt' ? 0 : s.termsDays) : '', termsDays: type === 'receipt' ? 0 : s.termsDays,
+    partyId: '', items: [blankItem()], discount: 0, discType: 'pct', shipping: 0, fees: [], notes: t.sale ? s.defaultNotes : '', terms: t.sale ? s.defaultTerms : '', payments: [], po: '', salesperson: '', payMethod: '',
+    template: s.template, accent: s.accent, custom: [], shipTo: '', status: 'sent', ...IX.clone(preset) };
+  openEditor(doc, true);
+};
+IX.editDoc = id => { const d = IX.get('docs', id); if (d) openEditor(IX.clone(d), false); };
+IX.duplicate = (d, asType) => { const c = IX.clone(d); delete c.id; delete c.createdAt; c.type = asType || d.type; c.number = IX.nextNumber(c.type); c.date = IX.today(); c.due = c.due ? IX.addDays(IX.today(), c.termsDays ?? IX.S.settings.termsDays) : ''; c.payments = []; c.status = 'sent'; c.converted = false; c.void = false; c.recurring = null; c.sourceId = d.id; openEditor(c, true); };
+
+function openEditor(doc, isNew) {
+  const s = IX.S.settings; let dirty = false;
+  const t = () => T[doc.type];
+  const typeOpts = Object.entries(T).map(([k, v]) => `<option value="${k}" ${k === doc.type ? 'selected' : ''}>${v.label}</option>`).join('');
+  const m = IX.modal({ title: `${isNew ? 'New' : 'Edit'} ${t().label}`, size: 'xl', body: `<div class="editor">
+    <div class="ed-form">
+      <div class="card ed-sec"><div class="fg c3">
+        <div class="f"><label>Document Type</label><select class="in" id="eType">${typeOpts}</select></div>
+        <div class="f"><label>Number</label><input class="in" id="eNum" value="${esc(doc.number)}"></div>
+        <div class="f"><label>Date</label><input class="in" type="date" id="eDate" value="${esc(doc.date)}"></div>
+        <div class="f"><label id="eDueL">Payment Terms</label><select class="in" id="eTerms"><option value="0">Due On Receipt</option>${[7, 14, 15, 30, 45, 60, 90].map(n => `<option value="${n}">Net ${n} Days</option>`).join('')}<option value="custom">Custom Date</option></select></div>
+        <div class="f"><label>Due / Valid Until</label><input class="in" type="date" id="eDue" value="${esc(doc.due)}"></div>
+        <div class="f"><label>PO / Reference</label><input class="in" id="ePo" value="${esc(doc.po)}" placeholder="Optional"></div>
+      </div></div>
+
+      <div class="card ed-sec"><h4><svg class="i"><use href="#i-users"/></svg><span id="ePartyL">Customer</span></h4>
+        <div class="f"><input class="in" id="eParty" placeholder="Search Or Type A New Name…" autocomplete="off"></div>
+        <div id="ePartyBox" class="sm muted" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:8px"><label class="switch"><input type="checkbox" id="eShipT" ${doc.shipTo ? 'checked' : ''}>Different Shipping Address</label></div>
+        <textarea class="in" id="eShip" placeholder="Shipping Address" ${doc.shipTo ? '' : 'hidden'}>${esc(doc.shipTo || '')}</textarea>
+      </div>
+
+      <div class="card ed-sec"><h4><svg class="i"><use href="#i-box"/></svg>Items<span class="grow"></span>
+        <span class="search-in" style="width:220px"><svg class="i"><use href="#i-scan"/></svg><input class="in sm" id="eScan" placeholder="Scan Barcode / SKU + Enter"></span></h4>
+        <div class="items-h"><span>Item</span><span>Qty</span><span>Price</span><span class="disc">Disc %</span><span class="tax">Tax</span><span></span></div>
+        <div class="items" id="eItems"></div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="eAdd"><svg class="i"><use href="#i-plus"/></svg>Add Item</button><button class="btn sm ghost" id="eAddMany">Add From Products</button></div>
+      </div>
+
+      <div class="card ed-sec"><h4>Discount, Fees & Totals</h4>
+        <div class="fg c3">
+          <div class="f"><label>Discount</label><div class="row" style="flex-wrap:nowrap"><input class="in" id="eDisc" type="number" step="any" value="${esc(doc.discount)}"><select class="in" id="eDiscT" style="width:90px"><option value="pct">%</option><option value="flat">${esc(s.symbol)}</option></select></div></div>
+          <div class="f"><label>Shipping</label><input class="in" id="eShipAmt" type="number" step="any" value="${esc(doc.shipping)}"></div>
+          <div class="f"><label>Salesperson</label><input class="in" id="eSales" value="${esc(doc.salesperson)}" list="spList"><datalist id="spList">${s.salespeople.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+        </div>
+        <div class="lbl" style="font-size:13px;font-weight:600;color:var(--ink2);margin:12px 0 6px">Quick Fees</div>
+        <div class="row" id="eFees"></div>
+        <div class="row" style="margin-top:10px"><label class="switch"><input type="checkbox" id="eIncl" ${(doc.taxInclusive ?? s.taxInclusive) ? 'checked' : ''}>Prices Include Tax</label><label class="switch"><input type="checkbox" id="eRound" ${(doc.roundTotal ?? s.auto.roundTotal) ? 'checked' : ''}>Round Total</label></div>
+        <div class="sum-box card" style="margin-top:12px;background:var(--card2)" id="eSum"></div>
+      </div>
+
+      <div class="card ed-sec"><h4>Notes & Terms</h4><div class="fg c2"><div class="f"><label>Notes</label><textarea class="in" id="eNotes">${esc(doc.notes)}</textarea></div><div class="f"><label>Terms & Conditions</label><textarea class="in" id="eTermsT">${esc(doc.terms)}</textarea></div></div>
+        <div class="lbl" style="font-size:13px;font-weight:600;color:var(--ink2);margin:12px 0 6px">Custom Fields</div><div id="eCustom" class="fg"></div><button class="btn sm ghost" id="eAddCF"><svg class="i"><use href="#i-plus"/></svg>Add Custom Field</button>
+      </div>
+
+      <div class="card ed-sec" id="ePaySec"><h4><svg class="i"><use href="#i-cash"/></svg>Payment</h4>
+        <div class="fg c3"><label class="switch spanall"><input type="checkbox" id="ePaid">Mark As Paid Now</label>
+        <div class="f"><label>Amount Received</label><input class="in" id="ePayAmt" type="number" step="any" placeholder="Full Amount"></div>
+        <div class="f"><label>Method</label><select class="in" id="ePayM">${s.payMethods.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
+        <div class="f"><label>Cash Tendered (Change Calc)</label><input class="in" id="eTender" type="number" step="any" value="${esc(doc.tendered || '')}"></div></div>
+      </div>
+
+      <div class="card ed-sec" id="eRecSec"><h4><svg class="i"><use href="#i-repeat"/></svg>Recurring (Auto-Create)</h4>
+        <div class="fg c3"><label class="switch spanall"><input type="checkbox" id="eRec" ${doc.recurring?.active ? 'checked' : ''}>Create This Invoice Automatically On A Schedule</label>
+        <div class="f"><label>Repeat Every</label><select class="in" id="eRecF">${[['weekly', 'Week'], ['monthly', 'Month'], ['quarterly', 'Quarter'], ['yearly', 'Year']].map(([k, l]) => `<option value="${k}" ${doc.recurring?.freq === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="f"><label>Next Invoice Date</label><input class="in" type="date" id="eRecN" value="${esc(doc.recurring?.next || IX.addMonths(doc.date, 1))}"></div>
+        <div class="f"><label>Ends On (Optional)</label><input class="in" type="date" id="eRecE" value="${esc(doc.recurring?.end || '')}"></div></div>
+      </div>
+    </div>
+
+    <div class="ed-prev">
+      <div class="card ed-sec" style="margin-bottom:12px"><div class="prev-tools"><b style="font-family:var(--f1)">Design</b><span class="grow"></span>
+        <div class="seg" id="ePM"><button data-m="a4" class="on">A4 Paper</button><button data-m="thermal">Thermal</button></div></div>
+        <div class="tpl-pick" id="eTpl"></div>
+        <div class="row" style="margin-top:10px"><div class="sw" id="eSw"></div><input type="color" class="in" id="eAcc" value="${esc(doc.accent || s.accent)}" aria-label="Custom Colour"></div>
+      </div>
+      <div class="paper-wrap" id="ePW"><div class="paper-scale" id="ePS"></div></div>
+    </div></div>`,
+    foot: `<span class="grow dim" id="eHint" style="align-self:center;font-size:13px">Ctrl+S Saves · Live Preview Updates As You Type</span>
+      <button class="btn" data-a="draft">Save Draft</button><button class="btn" data-a="pdf"><svg class="i"><use href="#i-pdf"/></svg>Save & PDF</button>
+      <button class="btn" data-a="thermal"><svg class="i"><use href="#i-receipt"/></svg>Save & Thermal</button><button class="btn" data-a="print"><svg class="i"><use href="#i-print"/></svg>Save & Print</button>
+      <button class="btn primary" data-a="save"><svg class="i"><use href="#i-check"/></svg>Save</button>`,
+    onClose: () => { document.removeEventListener('keydown', ks); ro.disconnect(); }
+  });
+  let pmode = doc.type === 'receipt' ? 'thermal' : 'a4';
+  const E = id => m.querySelector('#' + id);
+
+  /* party */
+  const partyKind = () => t().sale ? 'customers' : 'suppliers';
+  const setParty = (p) => { doc.partyId = p ? p.id : ''; doc.partySnap = p ? { name: p.name, company: p.company, address: p.address, city: p.city, phone: p.phone, email: p.email, taxNo: p.taxNo } : null;
+    E('eParty').value = p ? p.name : ''; E('ePartyBox').innerHTML = p ? esc([p.company, p.address, p.city, p.phone, p.email].filter(Boolean).join(' · ')) + (p.balance ? '' : '') : '<span class="dim">Walk-In / No Customer Selected</span>';
+    if (p && doc.type !== 'receipt' && p.terms !== undefined && p.terms !== '' && isNew) { doc.termsDays = +p.terms; E('eTerms').value = String(p.terms); doc.due = IX.addDays(doc.date, +p.terms); E('eDue').value = doc.due; }
+    upd(); };
+  IX.autocomplete(E('eParty'), q => IX.S[partyKind()].filter(c => !q || (c.name + ' ' + (c.company || '') + ' ' + (c.phone || '')).toLowerCase().includes(q)).map(c => ({ label: c.name, hint: c.phone || c.company || '', c })),
+    it => setParty(it.c), { create: 'Add New', onCreate: name => IX.editParty(partyKind(), null, { name }, p => setParty(p)) });
+  E('eParty').addEventListener('change', () => { if (!E('eParty').value.trim()) setParty(null); });
+
+  /* type / dates */
+  const syncType = () => {
+    E('ePartyL').textContent = t().sale ? 'Customer' : 'Supplier';
+    E('ePaySec').hidden = !t().pay; E('eRecSec').hidden = doc.type !== 'invoice';
+    m.querySelector('.modal-h h3').textContent = `${isNew ? 'New' : 'Edit'} ${t().label}`;
+    if (doc.type === 'receipt' && isNew) { E('ePaid').checked = true; E('eTerms').value = '0'; }
+  };
+  E('eType').onchange = e => { doc.type = e.target.value; if (isNew) { doc.number = IX.nextNumber(doc.type); E('eNum').value = doc.number; } syncType(); setParty(null); upd(); };
+  E('eTerms').value = [0, 7, 14, 15, 30, 45, 60, 90].includes(+doc.termsDays) && doc.termsDays !== '' ? String(doc.termsDays) : 'custom';
+  E('eTerms').onchange = e => { if (e.target.value !== 'custom') { doc.termsDays = +e.target.value; doc.due = IX.addDays(doc.date, doc.termsDays); E('eDue').value = doc.due; upd(); } };
+  E('eDate').onchange = e => { doc.date = e.target.value; if (E('eTerms').value !== 'custom') { doc.due = IX.addDays(doc.date, +E('eTerms').value); E('eDue').value = doc.due; } upd(); };
+  E('eDue').onchange = e => { doc.due = e.target.value; E('eTerms').value = 'custom'; upd(); };
+  [['eNum', 'number'], ['ePo', 'po'], ['eNotes', 'notes'], ['eTermsT', 'terms'], ['eSales', 'salesperson'], ['eShip', 'shipTo']].forEach(([id, k]) => E(id).addEventListener('input', e => { doc[k] = e.target.value; upd(); }));
+  E('eShipT').onchange = e => { E('eShip').hidden = !e.target.checked; if (!e.target.checked) { doc.shipTo = ''; upd(); } };
+  E('eDisc').oninput = e => { doc.discount = e.target.value; upd(); }; E('eDiscT').value = doc.discType || 'pct'; E('eDiscT').onchange = e => { doc.discType = e.target.value; upd(); };
+  E('eShipAmt').oninput = e => { doc.shipping = e.target.value; upd(); };
+  E('eIncl').onchange = e => { doc.taxInclusive = e.target.checked; upd(); }; E('eRound').onchange = e => { doc.roundTotal = e.target.checked; upd(); };
+  E('eTender').oninput = e => { doc.tendered = e.target.value; upd(); };
+
+  /* fees */
+  const drawFees = () => { E('eFees').innerHTML = s.fees.filter(f => f.name).map((f, i) => { const on = (doc.fees || []).some(x => x.name === f.name);
+    return `<button class="btn sm ${on ? 'primary' : ''}" data-f="${i}">${on ? '✓ ' : '+ '}${esc(f.name)} (${f.type === 'pct' ? f.amount + '%' : esc(IX.money(f.amount))})</button>`; }).join(''); };
+  E('eFees').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; const f = s.fees[+b.dataset.f]; doc.fees = doc.fees || [];
+    const i = doc.fees.findIndex(x => x.name === f.name); if (i >= 0) doc.fees.splice(i, 1); else doc.fees.push({ ...f }); drawFees(); upd(); IX.sfx('tap'); };
+
+  /* custom fields */
+  const drawCF = () => { E('eCustom').innerHTML = (doc.custom || []).map((c, i) => `<div class="row" style="flex-wrap:nowrap"><input class="in sm" data-cf="${i}" data-k="label" value="${esc(c.label)}" placeholder="Label (E.g. Vehicle No)"><input class="in sm" data-cf="${i}" data-k="value" value="${esc(c.value)}" placeholder="Value"><button class="btn sm ghost" data-cfx="${i}" aria-label="Remove"><svg class="i"><use href="#i-x"/></svg></button></div>`).join(''); };
+  E('eCustom').addEventListener('input', e => { const el = e.target.closest('[data-cf]'); if (!el) return; doc.custom[+el.dataset.cf][el.dataset.k] = el.value; upd(); });
+  E('eCustom').addEventListener('click', e => { const b = e.target.closest('[data-cfx]'); if (b) { doc.custom.splice(+b.dataset.cfx, 1); drawCF(); upd(); } });
+  E('eAddCF').onclick = () => { doc.custom = doc.custom || []; if (doc.custom.length < 8) { doc.custom.push({ label: '', value: '' }); drawCF(); } };
+
+  /* items */
+  const taxOpts = sel => s.taxes.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.rate + '%')}</option>`).join('');
+  const lastPrice = pid => { if (!s.auto.lastPrice || !doc.partyId) return null; const c = IX.get(partyKind(), doc.partyId); return c && c.lastPrices && c.lastPrices[pid] != null ? c.lastPrices[pid] : null; };
+  const pickProduct = (it, p) => { it.pid = p.id; it.name = p.name; it.desc = p.desc || ''; it.unit = p.unit || 'Pcs'; it.sku = p.sku || ''; it.cost = num(p.cost);
+    const lp = lastPrice(p.id); it.price = t().sale ? (lp ?? num(p.price)) : num(p.cost || p.price); it.tax = p.tax || s.defaultTax; if (lp != null) IX.toast(`Using Last Price For This Customer: ${IX.money(lp)}`); };
+  const drawItems = () => {
+    E('eItems').innerHTML = doc.items.map((it, i) => `<div class="item ${it.desc ? 'showdesc' : ''}" data-i="${i}">
+      <input class="in sm" data-k="name" value="${esc(it.name)}" placeholder="Item Or Service Name" autocomplete="off">
+      <input class="in sm" data-k="qty" type="number" step="any" value="${esc(it.qty)}" aria-label="Quantity">
+      <input class="in sm" data-k="price" type="number" step="any" value="${esc(it.price)}" aria-label="Price">
+      <input class="in sm disc" data-k="disc" type="number" step="any" value="${esc(it.disc)}" aria-label="Discount Percent">
+      <select class="in sm tax" data-k="tax" aria-label="Tax">${taxOpts(it.tax)}</select>
+      <button class="btn sm ghost" data-del="${i}" aria-label="Remove Item" style="padding:0;justify-content:center"><svg class="i"><use href="#i-trash"/></svg></button>
+      <textarea class="in sm desc" data-k="desc" rows="2" placeholder="Description (Optional)">${esc(it.desc)}</textarea>
+      <div class="tot"><span><a href="#" data-dt="${i}" style="font-size:12px">${it.desc ? 'Hide' : 'Add'} Description</a> · ${esc(it.unit || '')}${it.pid ? ' · Stock ' + IX.fmtN(IX.stockMap().get(it.pid) || 0, 0) : ''}</span><b data-lt="${i}"></b></div></div>`).join('');
+    $$('[data-k=name]', E('eItems')).forEach(inp => { const i = +inp.closest('.item').dataset.i;
+      IX.autocomplete(inp, q => IX.S.products.filter(p => !q || (p.name + ' ' + (p.sku || '') + ' ' + (p.barcode || '')).toLowerCase().includes(q)).map(p => ({ label: p.name, hint: IX.money(t().sale ? p.price : p.cost), p })),
+        x => { pickProduct(doc.items[i], x.p); drawItems(); upd(); E('eItems').querySelectorAll('[data-k=qty]')[i]?.focus(); },
+        { create: 'Save As New Product', onCreate: name => IX.editProduct(null, { name }, p => { pickProduct(doc.items[i], p); drawItems(); upd(); }) }); });
+    lineTotals();
+  };
+  const lineTotals = () => { const c = IX.calc(doc); c.lines.forEach((l, i) => { const el = E('eItems').querySelector(`[data-lt="${i}"]`); if (el) el.textContent = IX.money(l.total); }); };
+  E('eItems').addEventListener('input', e => { const el = e.target.closest('[data-k]'); if (!el) return; const it = doc.items[+el.closest('.item').dataset.i]; it[el.dataset.k] = el.value; if (el.dataset.k === 'name' && it.pid) { const p = IX.get('products', it.pid); if (!p || p.name !== el.value) it.pid = ''; } upd(true); });
+  E('eItems').addEventListener('change', e => { const el = e.target.closest('select[data-k]'); if (el) { doc.items[+el.closest('.item').dataset.i].tax = el.value; upd(); } });
+  E('eItems').addEventListener('click', e => {
+    const d = e.target.closest('[data-del]'); if (d) { doc.items.splice(+d.dataset.del, 1); if (!doc.items.length) doc.items.push(blankItem()); drawItems(); upd(); IX.sfx('pop'); }
+    const dt = e.target.closest('[data-dt]'); if (dt) { e.preventDefault(); const row = dt.closest('.item'); row.classList.toggle('showdesc'); }
+  });
+  E('eAdd').onclick = () => { doc.items.push(blankItem()); drawItems(); upd(); E('eItems').querySelectorAll('[data-k=name]')[doc.items.length - 1].focus(); IX.sfx('tap'); };
+  E('eAddMany').onclick = () => productPicker(ps => { doc.items = doc.items.filter(i => i.name); for (const p of ps) { const it = blankItem(); pickProduct(it, p); doc.items.push(it); } if (!doc.items.length) doc.items.push(blankItem()); drawItems(); upd(); });
+  E('eScan').addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); const code = e.target.value.trim().toLowerCase(); if (!code) return;
+    const p = IX.S.products.find(x => [x.barcode, x.sku].some(v => v && String(v).toLowerCase() === code)) || IX.S.products.find(x => x.name.toLowerCase() === code);
+    if (!p) { IX.toast('No Product With That Barcode Or SKU.', 'err'); return; }
+    const ex = doc.items.find(i => i.pid === p.id); if (ex) ex.qty = num(ex.qty) + 1; else { const empty = doc.items.find(i => !i.name); const it = empty || blankItem(); pickProduct(it, p); if (!empty) doc.items.push(it); }
+    e.target.value = ''; drawItems(); upd(); IX.sfx('tap'); });
+
+  /* design */
+  E('eTpl').innerHTML = IX.TEMPLATES.map(([k, l]) => `<button data-t="${k}" class="${k === doc.template ? 'on' : ''}"><div class="thumb">${thumb(k, doc.accent || s.accent)}</div>${l}</button>`).join('');
+  E('eTpl').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; doc.template = b.dataset.t; $$('#eTpl button', m).forEach(x => x.classList.toggle('on', x === b)); setMode('a4'); upd(); IX.sfx('tap'); };
+  const SW = ['#00a862', '#0f766e', '#2f7cf6', '#4338ca', '#0b0b10', '#e5482c', '#d97706', '#be185d', '#7c3aed', '#64748b'];
+  E('eSw').innerHTML = SW.map(c => `<button data-c="${c}" style="background:${c}" class="${c === doc.accent ? 'on' : ''}" aria-label="Colour ${c}"></button>`).join('');
+  E('eSw').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; doc.accent = b.dataset.c; E('eAcc').value = doc.accent; $$('#eSw button', m).forEach(x => x.classList.toggle('on', x === b)); upd(); };
+  E('eAcc').oninput = e => { doc.accent = e.target.value; upd(); };
+  const setMode = md => { pmode = md; $$('#ePM button', m).forEach(b => b.classList.toggle('on', b.dataset.m === md)); upd(); };
+  E('ePM').onclick = e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
+
+  /* preview + summary */
+  const ps = E('ePS'), pw = E('ePW'); let raf = 0;
+  const fit = () => { const el = ps.firstElementChild; if (!el) return; const W = el.offsetWidth; const avail = pw.clientWidth - 36; const k = Math.min(1, avail / W);
+    ps.style.transform = `scale(${k})`; ps.style.width = W + 'px'; pw.style.height = (el.offsetHeight * k + 36) + 'px'; if (pmode === 'thermal') ps.style.marginLeft = Math.max(0, (avail - W * k) / 2) + 'px'; else ps.style.marginLeft = 0; };
+  const ro = new ResizeObserver(fit); ro.observe(pw);
+  const upd = (light) => { dirty = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => {
+    const c = IX.calc(doc);
+    E('eSum').innerHTML = `<div><span>Subtotal</span><span class="money">${esc(IX.money(c.gross))}</span></div>${c.discount ? `<div><span>Discount</span><span class="money">-${esc(IX.money(c.discount))}</span></div>` : ''}
+      ${Object.entries(c.taxBy).map(([k, v]) => `<div><span>${esc(k)}</span><span class="money">${esc(IX.money(v))}</span></div>`).join('')}${c.feeRows.map(f => `<div><span>${esc(f.name)}</span><span class="money">${esc(IX.money(f.amount))}</span></div>`).join('')}
+      ${c.ship ? `<div><span>Shipping</span><span class="money">${esc(IX.money(c.ship))}</span></div>` : ''}${c.roundOff ? `<div><span>Round Off</span><span class="money">${esc(IX.money(c.roundOff))}</span></div>` : ''}
+      <div class="gt"><span>Total</span><span class="money">${esc(IX.money(c.total))}</span></div>${c.paid ? `<div><span>Already Paid</span><span class="money">${esc(IX.money(c.paid))}</span></div><div><b>Balance</b><b class="money">${esc(IX.money(c.due))}</b></div>` : ''}
+      ${num(doc.tendered) ? `<div><span>Change To Return</span><b class="money">${esc(IX.money(Math.max(0, num(doc.tendered) - c.total)))}</b></div>` : ''}
+      ${t().sale ? `<div class="dim" style="font-size:12px"><span>Estimated Profit</span><span class="money">${esc(IX.money(c.profit))}</span></div>` : ''}`;
+    if (light) lineTotals();
+    ps.innerHTML = pmode === 'thermal' ? IX.thermalHTML(doc) : IX.paperHTML(doc); fit();
+  }); };
+
+  /* save */
+  const collect = () => {
+    doc.items = doc.items.filter(i => String(i.name).trim() || num(i.price));
+    if (!doc.items.length) { IX.toast('Add At Least One Item.', 'err'); doc.items.push(blankItem()); drawItems(); return false; }
+    if (!String(doc.number).trim()) { IX.toast('Document Number Is Required.', 'err'); return false; }
+    const dup = IX.S.docs.find(d => d.type === doc.type && d.number === doc.number && d.id !== doc.id); if (dup) { IX.toast('This Number Is Already Used.', 'err'); return false; }
+    if (E('eRec').checked && doc.type === 'invoice') doc.recurring = { active: true, freq: E('eRecF').value, next: E('eRecN').value, end: E('eRecE').value }; else if (doc.recurring) doc.recurring.active = false;
+    if (t().pay && E('ePaid').checked) { const c = IX.calc(doc); const amt = num(E('ePayAmt').value) || c.due; if (amt > 0) { doc.payments = doc.payments || []; doc.payments.push({ id: IX.uid('p'), date: doc.date, amount: IX.round(Math.min(amt, Math.max(c.due, amt)), 4), method: E('ePayM').value, ref: '' }); } doc.payMethod = E('ePayM').value; }
+    return true;
+  };
+  const doSave = async (mode) => {
+    if (!collect()) return;
+    if (mode === 'draft') doc.status = 'draft'; else if (doc.status === 'draft') doc.status = 'sent';
+    if (isNew) { IX.nextNumber(doc.type, false); }
+    // learn customer prices + salesperson
+    if (doc.partyId && t().sale) { const c = IX.get('customers', doc.partyId); if (c) { c.lastPrices = c.lastPrices || {}; for (const it of doc.items) if (it.pid) c.lastPrices[it.pid] = num(it.price); IX.save('customers', c, true); } }
+    if (doc.salesperson && !s.salespeople.includes(doc.salesperson)) { s.salespeople.push(doc.salesperson); IX.save('settings', s, true); }
+    // negative stock guard
+    if (!s.allowNegativeStock && T[doc.type].stock < 0 && doc.status !== 'draft') { const sm = IX.stockMap(); const old = isNew ? null : IX.get('docs', doc.id); for (const it of doc.items) { if (!it.pid) continue; const prev = old ? (old.items.find(x => x.pid === it.pid)?.qty || 0) : 0; if ((sm.get(it.pid) || 0) + num(prev) - num(it.qty) < 0) { IX.toast(`Not Enough Stock For ${it.name}.`, 'err'); return; } } }
+    const saved = IX.save('docs', doc); dirty = false; isNew = false;
+    m.close(); IX.sfx('ok');
+    if (IX.status(saved) === 'paid' && T[saved.type].pay) { IX.confetti(); IX.sfx('cash'); }
+    IX.toast(`${T[saved.type].label} ${saved.number} Saved`);
+    if (mode === 'print') IX.printDoc(saved, 'a4'); else if (mode === 'thermal') IX.printDoc(saved, 'thermal'); else if (mode === 'pdf') IX.pdfDoc(saved);
+    else if (s.auto.printAfterSave && mode === 'save') IX.printDoc(saved, saved.type === 'receipt' || s.thermal.autoPrint ? 'thermal' : 'a4');
+    else IX.viewDoc(saved.id);
+  };
+  m.querySelector('.modal-f').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) doSave(b.dataset.a); });
+  const ks = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); doSave('save'); } };
+  document.addEventListener('keydown', ks);
+
+  // init
+  syncType(); drawFees(); drawCF(); drawItems();
+  const p0 = doc.partyId ? IX.get(partyKind(), doc.partyId) : null; if (p0) { E('eParty').value = p0.name; E('ePartyBox').textContent = [p0.company, p0.address, p0.phone, p0.email].filter(Boolean).join(' · '); } else E('ePartyBox').innerHTML = '<span class="dim">Walk-In / No Customer Selected</span>';
+  if (pmode === 'thermal') setMode('thermal'); else upd();
+}
+function thumb(k, a) {
+  const bar = (x, y, w, h, c = '#e3e8ec') => `<i style="position:absolute;left:${x}%;top:${y}%;width:${w}%;height:${h}%;background:${c};border-radius:2px"></i>`;
+  const lines = [52, 60, 68].map(y => bar(10, y, 80, 4)).join('');
+  const map = { aurora: bar(0, 0, 100, 30, a) + lines, classic: bar(10, 12, 40, 6, '#333') + bar(10, 30, 80, 2, a) + lines, bold: bar(0, 0, 6, 100, a) + bar(14, 10, 40, 14, '#111') + lines,
+    minimal: bar(10, 12, 30, 5, '#111') + bar(10, 40, 80, 1, '#ccc') + lines, elegant: bar(5, 5, 90, 90, 'transparent') + bar(35, 14, 30, 6, a) + lines + `<i style="position:absolute;inset:6%;border:1px solid ${a};border-radius:2px"></i>`,
+    corporate: bar(0, 0, 62, 30, '#0f1720') + bar(62, 0, 38, 30, a) + lines };
+  return map[k] || '';
+}
+function productPicker(cb) {
+  const sm = IX.stockMap(); const sel = new Set();
+  const m = IX.modal({ title: 'Add Products', size: 'wide', body: `<div class="search-in" style="margin-bottom:10px"><svg class="i"><use href="#i-search"/></svg><input class="in" id="ppq" placeholder="Search Products"></div><div id="ppl" style="max-height:55vh;overflow:auto"></div>`,
+    foot: `<button class="btn" data-x2>Cancel</button><button class="btn primary" id="ppok">Add Selected</button>` });
+  const draw = q => { m.querySelector('#ppl').innerHTML = IX.S.products.filter(p => !q || p.name.toLowerCase().includes(q)).map(p => `<label class="switch" style="padding:8px;border-bottom:1px solid var(--line)"><input type="checkbox" data-id="${p.id}" ${sel.has(p.id) ? 'checked' : ''}><span class="grow">${esc(p.name)}</span><span class="dim">${p.service ? 'Service' : 'Stock ' + IX.fmtN(sm.get(p.id) || 0, 0)}</span><b class="money">${esc(IX.money(p.price))}</b></label>`).join('') || IX.empty('No Products', 'Add Products First From Products & Stock.'); };
+  m.querySelector('#ppq').oninput = e => draw(e.target.value.toLowerCase());
+  m.querySelector('#ppl').addEventListener('change', e => { const c = e.target.closest('[data-id]'); if (c) c.checked ? sel.add(c.dataset.id) : sel.delete(c.dataset.id); });
+  m.querySelector('[data-x2]').onclick = () => m.close();
+  m.querySelector('#ppok').onclick = () => { m.close(); cb([...sel].map(id => IX.get('products', id)).filter(Boolean)); };
+  draw('');
+}
+
+/* ================= VIEWER ================= */
+IX.viewDoc = (id) => {
+  const d = IX.get('docs', id); if (!d) return; const t = T[d.type];
+  document.querySelector('.drawer-bg')?.remove(); document.querySelector('.drawer')?.remove();
+  const bg = document.createElement('div'); bg.className = 'drawer-bg'; const dr = document.createElement('div'); dr.className = 'drawer';
+  document.body.append(bg, dr);
+  const close = () => { bg.remove(); dr.remove(); document.removeEventListener('keydown', esck); IX.Store.listeners.delete(refresh); };
+  const esck = e => { if (e.key === 'Escape' && !document.querySelector('.modal-bg')) close(); };
+  bg.onclick = close; document.addEventListener('keydown', esck);
+  let mode = d.type === 'receipt' ? 'thermal' : 'a4';
+  const refresh = () => { const dd = IX.get('docs', id); if (!dd) { close(); return; } draw(dd); };
+  IX.Store.onChange(refresh);
+  const draw = (d) => {
+    const c = IX.calc(d); const st = IX.status(d); const p = IX.party(d);
+    const acts = [];
+    if (t.pay && c.due > 0.004 && !d.void) acts.push(`<button class="btn primary" data-a="pay"><svg class="i"><use href="#i-cash"/></svg>Record Payment</button>`);
+    if (['quote', 'proforma'].includes(d.type) && !d.converted) acts.push(`<button class="btn primary" data-a="convert">Convert To Invoice</button>`);
+    if (d.type === 'po' && !d.converted) acts.push(`<button class="btn primary" data-a="convertbill">Convert To Bill</button>`);
+    dr.innerHTML = `<div class="drawer-h"><button class="icon-btn" data-a="close" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+      <div class="grow"><h3 style="font-size:20px">${esc(t.label)} ${esc(d.number)}</h3><div class="dim" style="font-size:13px">${esc(p.name || 'Walk-In')} · ${esc(IX.fmtD(d.date))}</div></div>
+      ${IX.pill(st)}${acts.join('')}<button class="btn" data-a="edit"><svg class="i"><use href="#i-edit"/></svg>Edit</button></div>
+      <div class="drawer-b"><div><div class="row" style="margin-bottom:10px"><div class="seg" id="vm"><button data-m="a4" class="${mode === 'a4' ? 'on' : ''}">A4 Document</button><button data-m="thermal" class="${mode === 'thermal' ? 'on' : ''}">Thermal Receipt</button><button data-m="packing" class="${mode === 'packing' ? 'on' : ''}">Packing Slip</button></div></div>
+        <div class="paper-wrap" id="vPW"><div class="paper-scale" id="vPS"></div></div></div>
+      <div style="display:grid;gap:14px">
+        <div class="card"><div class="lbl dim" style="font-size:12px">${t.pay ? 'Balance Due' : 'Total'}</div><div style="font:600 30px var(--f1)" class="money">${esc(IX.money(t.pay ? c.due : c.total))}</div>
+          <div class="sum-box" style="margin-top:10px"><div><span class="muted">Total</span><span class="money">${esc(IX.money(c.total))}</span></div>${t.pay ? `<div><span class="muted">Paid</span><span class="money">${esc(IX.money(c.paid))}</span></div>` : ''}${t.sale ? `<div><span class="muted">Profit</span><span class="money">${esc(IX.money(c.profit))}</span></div>` : ''}${d.due ? `<div><span class="muted">Due</span><span>${esc(IX.fmtD(d.due))}</span></div>` : ''}</div>
+          ${t.pay ? `<div class="meter" style="height:8px;margin-top:12px"><i style="width:${c.total ? Math.min(100, c.paid / c.total * 100) : 0}%"></i></div>` : ''}</div>
+        <div class="card"><h3 style="margin-bottom:10px">Print & Share</h3><div style="display:grid;gap:8px">
+          <button class="btn" data-a="print"><svg class="i"><use href="#i-print"/></svg>Print A4</button>
+          <button class="btn" data-a="thermal"><svg class="i"><use href="#i-receipt"/></svg>Print Thermal (${IX.thermalWidthMM()}mm)</button>
+          <button class="btn" data-a="pdf"><svg class="i"><use href="#i-pdf"/></svg>Download PDF</button>
+          <button class="btn" data-a="tpdf"><svg class="i"><use href="#i-pdf"/></svg>Thermal PDF</button>
+          <button class="btn" data-a="packing">Packing Slip PDF</button>
+          ${p.phone ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(String(p.phone).replace(/\D/g, '').replace(/^0/, '92'))}?text=${encodeURIComponent(IX.shareText(d))}"><svg class="i"><use href="#i-whatsapp"/></svg>Send On WhatsApp</a>` : ''}
+          <button class="btn" data-a="copy"><svg class="i"><use href="#i-copy"/></svg>Copy Message</button>
+          ${p.email ? `<a class="btn" href="mailto:${esc(p.email)}?subject=${encodeURIComponent(t.label + ' ' + d.number)}&body=${encodeURIComponent(IX.shareText(d))}">Email (${esc(p.email)})</a>` : ''}
+        </div></div>
+        <div class="card"><h3 style="margin-bottom:10px">More Actions</h3><div style="display:grid;gap:8px">
+          <button class="btn" data-a="dup"><svg class="i"><use href="#i-copy"/></svg>Duplicate</button>
+          ${d.type === 'invoice' ? `<button class="btn" data-a="credit">Create Credit Note / Return</button><button class="btn" data-a="delivery">Create Delivery Note</button>` : ''}
+          ${d.type === 'bill' ? `<button class="btn" data-a="preturn">Create Purchase Return</button>` : ''}
+          ${['quote', 'proforma'].includes(d.type) ? `<div class="row"><button class="btn sm grow" data-a="accept">Mark Accepted</button><button class="btn sm grow danger" data-a="decline">Mark Declined</button></div>` : ''}
+          ${d.status === 'draft' ? `<button class="btn" data-a="finalize">Finalize (Mark As Sent)</button>` : ''}
+          ${!d.void ? `<button class="btn danger" data-a="void">Void Document</button>` : `<button class="btn" data-a="unvoid">Restore Document</button>`}
+          <button class="btn danger" data-a="del"><svg class="i"><use href="#i-trash"/></svg>Delete</button>
+        </div></div>
+        ${t.pay ? `<div class="card"><h3 style="margin-bottom:10px">Payments</h3>${(d.payments || []).length ? `<div class="timeline">${d.payments.map(pm => `<div><i></i><div class="grow"><b class="money">${esc(IX.money(pm.amount))}</b> · ${esc(pm.method || '')}<br><span class="dim">${esc(IX.fmtD(pm.date))}${pm.ref ? ' · ' + esc(pm.ref) : ''}</span></div><button class="btn sm ghost" data-delpay="${pm.id}" aria-label="Remove Payment"><svg class="i"><use href="#i-x"/></svg></button></div>`).join('')}</div>` : '<p class="dim" style="margin:0">No Payments Recorded Yet.</p>'}</div>` : ''}
+        <div class="card"><h3 style="margin-bottom:10px">History</h3><div class="timeline"><div><i></i><div>Created ${esc(new Date(d.createdAt || Date.now()).toLocaleString())}</div></div>${d.updatedAt && d.updatedAt !== d.createdAt ? `<div><i></i><div>Updated ${esc(new Date(d.updatedAt).toLocaleString())}</div></div>` : ''}${d.sentAt ? `<div><i></i><div>Printed / Sent ${esc(new Date(d.sentAt).toLocaleString())}</div></div>` : ''}${d.sourceId && IX.get('docs', d.sourceId) ? `<div><i></i><div>Created From ${esc(IX.get('docs', d.sourceId).number)}</div></div>` : ''}</div></div>
+      </div></div>`;
+    const ps = dr.querySelector('#vPS'), pw = dr.querySelector('#vPW');
+    ps.innerHTML = mode === 'thermal' ? IX.thermalHTML(d) : mode === 'packing' ? IX.packingHTML(d) : IX.paperHTML(d);
+    const fit = () => { const el = ps.firstElementChild; if (!el) return; const W = el.offsetWidth; const avail = pw.clientWidth - 36; const k = Math.min(1, avail / W); ps.style.transform = `scale(${k})`; ps.style.width = W + 'px'; pw.style.height = (el.offsetHeight * k + 36) + 'px'; ps.style.marginLeft = mode === 'thermal' ? Math.max(0, (avail - W * k) / 2) + 'px' : 0; };
+    new ResizeObserver(fit).observe(pw); fit();
+    dr.querySelector('#vm').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { mode = b.dataset.m; draw(d); } };
+  };
+  dr.addEventListener('click', async e => {
+    const dp = e.target.closest('[data-delpay]'); const d = IX.get('docs', id);
+    if (dp) { if (await IX.confirm('Remove Payment?', 'This payment will be removed from the document.', 'Remove')) { d.payments = d.payments.filter(x => x.id !== dp.dataset.delpay); IX.save('docs', d); } return; }
+    const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
+    if (a === 'close') close();
+    else if (a === 'edit') { close(); IX.editDoc(id); }
+    else if (a === 'pay') IX.payModal(d);
+    else if (a === 'print') IX.printDoc(d, 'a4');
+    else if (a === 'thermal') IX.printDoc(d, 'thermal');
+    else if (a === 'pdf') IX.pdfDoc(d);
+    else if (a === 'tpdf') IX.pdfDoc(d, 'thermal');
+    else if (a === 'packing') IX.toPDF(IX.packingHTML(d), `Packing-Slip-${d.number}.pdf`);
+    else if (a === 'copy') { try { await navigator.clipboard.writeText(IX.shareText(d)); IX.toast('Message Copied — Paste It Anywhere.'); } catch (x) { IX.toast('Copy Is Blocked Here.', 'err'); } }
+    else if (a === 'dup') { close(); IX.duplicate(d); }
+    else if (a === 'convert') { d.converted = true; d.status = 'accepted'; IX.save('docs', d); close(); IX.duplicate(d, 'invoice'); }
+    else if (a === 'convertbill') { d.converted = true; IX.save('docs', d); close(); IX.duplicate(d, 'bill'); }
+    else if (a === 'credit') { close(); IX.duplicate(d, 'credit'); }
+    else if (a === 'delivery') { close(); IX.duplicate(d, 'delivery'); }
+    else if (a === 'preturn') { close(); IX.duplicate(d, 'preturn'); }
+    else if (a === 'accept' || a === 'decline') { d.status = a === 'accept' ? 'accepted' : 'declined'; IX.save('docs', d); IX.toast('Status Updated'); }
+    else if (a === 'finalize') { d.status = 'sent'; IX.save('docs', d); }
+    else if (a === 'void') { if (await IX.confirm('Void This Document?', 'It stays in your records but no longer counts in totals or stock.', 'Void')) { d.void = true; IX.save('docs', d); } }
+    else if (a === 'unvoid') { d.void = false; IX.save('docs', d); }
+    else if (a === 'del') { if (await IX.confirm('Delete Permanently?', `${t.label} ${d.number} will be deleted. This cannot be undone — consider Void instead.`, 'Delete')) { IX.remove('docs', id); close(); IX.toast('Deleted'); } }
+  });
+  draw(d);
+};
+IX.shareText = (d) => { const s = IX.S.settings; const c = IX.calc(d); const t = T[d.type]; const p = IX.party(d);
+  return `Assalam-o-Alaikum ${p.name || ''},\n\nPlease find your ${t.label} ${d.number} dated ${IX.fmtD(d.date)}.\n\nTotal: ${IX.money(c.total)}${t.pay && c.paid ? `\nPaid: ${IX.money(c.paid)}\nBalance Due: ${IX.money(c.due)}` : ''}${d.due && t.pay ? `\nDue Date: ${IX.fmtD(d.due)}` : ''}${s.bank.account || s.bank.iban ? `\n\nBank: ${s.bank.name}\nTitle: ${s.bank.title}\nA/C: ${s.bank.account}${s.bank.iban ? '\nIBAN: ' + s.bank.iban : ''}` : ''}\n\nThank you!\n${s.company.name}${s.company.phone ? '\n' + s.company.phone : ''}`; };
+
+/* ================= PAYMENTS ================= */
+IX.payModal = (d) => {
+  const s = IX.S.settings; const c = IX.calc(d);
+  const m = IX.modal({ title: `Record Payment · ${d.number}`, body: `<div class="card" style="background:var(--mist);border:0;margin-bottom:14px;display:flex;justify-content:space-between"><span>Balance Due</span><b class="money" style="font-size:20px">${esc(IX.money(c.due))}</b></div>
+    <div class="fg c2"><div class="f"><label>Amount</label><input class="in" id="pA" type="number" step="any" value="${IX.round(c.due, s.decimals)}"></div><div class="f"><label>Date</label><input class="in" id="pD" type="date" value="${IX.today()}"></div>
+    <div class="f"><label>Method</label><select class="in" id="pM">${s.payMethods.map(x => `<option>${esc(x)}</option>`).join('')}</select></div><div class="f"><label>Reference / Cheque No</label><input class="in" id="pR"></div></div>
+    <div class="row" style="margin-top:10px">${[25, 50, 100].map(p => `<button class="btn sm" data-pp="${p}">${p}%</button>`).join('')}</div>`,
+    foot: `<button class="btn" data-c>Cancel</button><button class="btn primary" id="pOK"><svg class="i"><use href="#i-check"/></svg>Save Payment</button>` });
+  m.querySelector('[data-c]').onclick = () => m.close();
+  m.addEventListener('click', e => { const b = e.target.closest('[data-pp]'); if (b) m.querySelector('#pA').value = IX.round(c.due * b.dataset.pp / 100, s.decimals); });
+  m.querySelector('#pOK').onclick = () => { const a = num(m.querySelector('#pA').value); if (a <= 0) { IX.toast('Enter An Amount.', 'err'); return; }
+    d.payments = d.payments || []; d.payments.push({ id: IX.uid('p'), date: m.querySelector('#pD').value || IX.today(), amount: a, method: m.querySelector('#pM').value, ref: m.querySelector('#pR').value });
+    if (d.status === 'draft') d.status = 'sent'; IX.save('docs', d); m.close();
+    if (IX.status(d) === 'paid') { IX.confetti(); IX.sfx('cash'); IX.toast(`${d.number} Is Fully Paid!`); } else IX.toast('Payment Recorded'); };
+};
+IX.route('payments', v => {
+  const all = []; for (const d of IX.S.docs) for (const p of d.payments || []) all.push({ p, d });
+  all.sort((a, b) => b.p.date.localeCompare(a.p.date));
+  const inn = all.filter(x => T[x.d.type].sale && x.d.type !== 'credit').reduce((a, x) => a + num(x.p.amount), 0);
+  const out = all.filter(x => !T[x.d.type].sale || x.d.type === 'credit').reduce((a, x) => a + num(x.p.amount), 0);
+  v.innerHTML = `<div class="page-h"><div><h1>Payments</h1><p>Every Payment Received And Paid, Newest First.</p></div><div class="row"><button class="btn" id="csvP">Export CSV</button></div></div>
+  <div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-cash"/></svg></span>Received</div><div class="val money" data-count="${inn}"></div></div>
+  <div class="card kpi coral"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-wallet"/></svg></span>Paid Out (Bills & Refunds)</div><div class="val money" data-count="${out}"></div></div>
+  <div class="card kpi blue"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-chart"/></svg></span>Net Cash</div><div class="val money" data-count="${inn - out}"></div></div></div>
+  ${all.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Date</th><th>Document</th><th>Party</th><th>Method</th><th>Reference</th><th class="r">Amount</th></tr></thead><tbody>${all.slice(0, 500).map(({ p, d }) => `<tr class="click" data-id="${d.id}"><td>${esc(IX.fmtD(p.date, 'DD MMM YYYY'))}</td><td><b>${esc(d.number)}</b> <span class="tag">${esc(T[d.type].label)}</span></td><td>${esc(IX.party(d).name || '—')}</td><td>${esc(p.method || '')}</td><td>${esc(p.ref || '')}</td><td class="r money" style="color:${T[d.type].sale && d.type !== 'credit' ? 'var(--g2)' : 'var(--coral)'}">${T[d.type].sale && d.type !== 'credit' ? '+' : '-'}${esc(IX.money(p.amount))}</td></tr>`).join('')}</tbody></table></div>` : IX.empty('No Payments Yet', 'Payments You Record On Invoices And Bills Appear Here.')}`;
+  v.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) IX.viewDoc(tr.dataset.id); };
+  v.querySelector('#csvP').onclick = () => IX.saveFile(`Payments-${IX.today()}.csv`, IX.toCSV([['Date', 'Document', 'Type', 'Party', 'Method', 'Reference', 'Amount'], ...all.map(({ p, d }) => [p.date, d.number, T[d.type].label, IX.party(d).name, p.method, p.ref, p.amount])]), 'text/csv');
+});
+
+/* ================= PRINT / PDF ================= */
+IX.printDoc = async (d, kind = 'a4') => {
+  const html = kind === 'thermal' ? IX.thermalHTML(d) : IX.paperHTML(d);
+  const copies = kind === 'thermal' ? Math.max(1, num(IX.S.settings.thermal.copies)) : 1;
+  const r = await IX.printHTML(copies > 1 ? Array(copies).fill(html).join('<div style="page-break-after:always"></div>') : html, kind);
+  if (r === null) { IX.toast('Direct Printing Works In The Installed App — Saving A Print-Ready PDF Instead.'); await IX.pdfDoc(d, kind); }
+  if (r !== false && IX.S.settings.auto.markSentOnPrint) { d.sentAt = Date.now(); IX.save('docs', d, true); }
+};
+IX.pdfDoc = (d, kind = 'a4') => IX.toPDF(kind === 'thermal' ? IX.thermalHTML(d) : IX.paperHTML(d), `${T[d.type].label.replace(/\s/g, '-')}-${d.number}${kind === 'thermal' ? '-Thermal' : ''}.pdf`, kind);
+
+/* ================= RECURRING ================= */
+IX.runRecurring = () => {
+  if (!IX.S.settings.auto.recurring) return 0; let made = 0; const t = IX.today();
+  for (const d of IX.S.docs.slice()) {
+    const r = d.recurring; if (!r || !r.active || !r.next) continue; let guard = 0;
+    while (r.next <= t && (!r.end || r.next <= r.end) && guard++ < 24) {
+      const n = IX.clone(d); n.id = ''; delete n.createdAt; n.number = IX.nextNumber('invoice', false); n.date = r.next; n.due = IX.addDays(r.next, d.termsDays ?? IX.S.settings.termsDays); n.payments = []; n.recurring = null; n.sourceId = d.id; n.status = 'sent'; n.auto = true;
+      IX.save('docs', n, true); made++;
+      r.next = r.freq === 'weekly' ? IX.addDays(r.next, 7) : r.freq === 'quarterly' ? IX.addMonths(r.next, 3) : r.freq === 'yearly' ? IX.addMonths(r.next, 12) : IX.addMonths(r.next, 1);
+    }
+    if (r.end && r.next > r.end) r.active = false;
+    if (guard) IX.save('docs', d, true);
+  }
+  if (made) IX.Store.emit('docs');
+  return made;
+};
+IX.route('recurring', v => {
+  const list = IX.S.docs.filter(d => d.recurring);
+  v.innerHTML = `<div class="page-h"><div><h1>Recurring Invoices</h1><p>INVOXA Creates These Automatically On Schedule — Rent, Retainers, Subscriptions.</p></div><button class="btn primary" id="nr"><svg class="i"><use href="#i-plus"/></svg>New Recurring Invoice</button></div>
+  ${list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Template</th><th>Customer</th><th>Every</th><th>Next Run</th><th>Ends</th><th>Generated</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>${list.map(d => `<tr class="click" data-id="${d.id}"><td><b>${esc(d.number)}</b></td><td>${esc(IX.party(d).name || '—')}</td><td>${esc({ weekly: 'Week', monthly: 'Month', quarterly: 'Quarter', yearly: 'Year' }[d.recurring.freq] || '')}</td><td>${esc(IX.fmtD(d.recurring.next, 'DD MMM YYYY'))}</td><td>${d.recurring.end ? esc(IX.fmtD(d.recurring.end, 'DD MMM YYYY')) : 'Never'}</td><td>${IX.S.docs.filter(x => x.sourceId === d.id && x.auto).length}</td><td class="r money">${esc(IX.money(IX.calc(d).total))}</td><td>${d.recurring.active ? '<span class="pill paid">Active</span>' : '<span class="pill draft">Paused</span>'}</td></tr>`).join('')}</tbody></table></div>`
+    : IX.empty('No Recurring Invoices', 'Turn On “Recurring” In Any Invoice And INVOXA Will Create The Next One Automatically.')}`;
+  v.querySelector('#nr').onclick = () => IX.newDoc('invoice', { recurring: { active: true, freq: 'monthly', next: IX.addMonths(IX.today(), 1) } });
+  v.onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) IX.viewDoc(tr.dataset.id); };
+});
+
+/* ================= QUICK POS (thermal, fully automatic) ================= */
+IX.route('pos', v => {
+  const s = IX.S.settings; let cart = [], cust = null, q = '', cat = 'All';
+  v.innerHTML = `<div class="page-h"><div><h1>Quick POS</h1><p>Tap Or Scan Items, Take Cash, Thermal Receipt Prints Automatically.</p></div><div class="row"><span class="tag">${IX.thermalWidthMM()}mm Paper</span><a class="btn sm" href="#settings" id="posSet">Thermal Settings</a></div></div>
+  <div class="grid" style="grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);align-items:start" id="posG">
+    <div><div class="row" style="margin-bottom:12px"><div class="search-in grow"><svg class="i"><use href="#i-scan"/></svg><input class="in" id="pq" placeholder="Scan Barcode Or Search Product…" autofocus></div></div>
+      <div class="seg" id="pcat" style="margin-bottom:12px"></div><div class="pgrid" id="pgrid"></div></div>
+    <div class="card" style="position:sticky;top:84px"><div class="card-h"><h3>Current Sale</h3><button class="btn sm ghost" id="pclr">Clear</button></div>
+      <div class="f" style="margin-bottom:10px"><input class="in sm" id="pcust" placeholder="Customer (Optional — Walk-In)"></div>
+      <div id="pcart" style="display:grid;gap:8px;max-height:40vh;overflow:auto"></div>
+      <div class="sum-box" id="psum" style="margin-top:12px"></div>
+      <div class="fg c2" style="margin-top:12px"><div class="f"><label>Method</label><select class="in sm" id="pm">${s.payMethods.map(x => `<option>${esc(x)}</option>`).join('')}</select></div><div class="f"><label>Cash Tendered</label><input class="in sm" id="pt" type="number" step="any"></div></div>
+      <div class="row" style="margin-top:8px" id="pquick"></div>
+      <button class="btn primary" id="pgo" style="width:100%;height:52px;margin-top:12px;font-size:16px;justify-content:center"><svg class="i"><use href="#i-receipt"/></svg>Charge & Complete Sale</button>
+      <label class="switch" style="margin-top:8px"><input type="checkbox" id="pauto" ${s.thermal.autoPrint ? 'checked' : ''}>Auto-Print Every Sale</label>
+    </div></div>`;
+  if (innerWidth < 900) v.querySelector('#posG').style.gridTemplateColumns = 'minmax(0,1fr)';
+  const sm = IX.stockMap();
+  const cats = ['All', ...new Set(IX.S.products.map(p => p.category || 'General'))];
+  v.querySelector('#pcat').innerHTML = cats.map(c => `<button data-c="${esc(c)}" class="${c === cat ? 'on' : ''}">${esc(c)}</button>`).join('');
+  v.querySelector('#pcat').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; $$('#pcat button', v).forEach(x => x.classList.toggle('on', x === b)); grid(); };
+  const grid = () => { const list = IX.S.products.filter(p => (cat === 'All' || (p.category || 'General') === cat) && (!q || (p.name + ' ' + (p.sku || '') + ' ' + (p.barcode || '')).toLowerCase().includes(q)));
+    v.querySelector('#pgrid').innerHTML = list.map(p => { const st = sm.get(p.id) || 0; return `<div class="card pcard tilt" data-p="${p.id}"><div class="ph" style="height:90px">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ini">${esc(p.name.slice(0, 2).toUpperCase())}</span>`}${p.service ? '' : `<span class="stock pill ${st <= (p.low ?? s.lowStock) ? 'overdue' : 'paid'}">${IX.fmtN(st, 0)}</span>`}</div><div class="pb"><b style="font-size:14px">${esc(p.name)}</b><div class="money" style="color:var(--g2);font-weight:600">${esc(IX.money(p.price))}</div></div></div>`; }).join('') || IX.empty('No Products', 'Add Products In Products & Stock To Sell Them Here.', '<a class="btn primary" href="#products">Add Products</a>');
+    IX.tilt(v.querySelector('#pgrid')); };
+  const add = (p) => { const ex = cart.find(i => i.pid === p.id); if (ex) ex.qty++; else cart.push({ id: IX.uid('l'), pid: p.id, name: p.name, unit: p.unit || 'Pcs', price: num(p.price), cost: num(p.cost), qty: 1, disc: 0, discType: 'pct', tax: p.tax || s.defaultTax, sku: p.sku || '' }); drawCart(); IX.sfx('tap'); };
+  const docOf = () => ({ type: 'receipt', items: cart, discount: 0, discType: 'pct', shipping: 0, fees: [], payments: [], partyId: cust ? cust.id : '', date: IX.today(), number: IX.nextNumber('receipt'), tendered: num(v.querySelector('#pt').value) });
+  const drawCart = () => {
+    v.querySelector('#pcart').innerHTML = cart.length ? cart.map((it, i) => `<div class="row" style="flex-wrap:nowrap;padding:8px;border-radius:12px;background:var(--card2)"><div class="grow"><b style="font-size:14px">${esc(it.name)}</b><div class="dim money" style="font-size:12px">${esc(IX.money(it.price))}</div></div>
+      <button class="btn sm" data-dq="${i}">−</button><b style="min-width:26px;text-align:center">${it.qty}</b><button class="btn sm" data-iq="${i}">+</button></div>`).join('') : '<p class="dim" style="text-align:center;margin:20px 0">Cart Is Empty — Tap A Product Or Scan.</p>';
+    const c = IX.calc(docOf()); const tn = num(v.querySelector('#pt').value);
+    v.querySelector('#psum').innerHTML = `<div><span>Items</span><span>${cart.reduce((a, i) => a + i.qty, 0)}</span></div>${c.tax ? `<div><span>Tax</span><span class="money">${esc(IX.money(c.tax))}</span></div>` : ''}<div class="gt"><span>Total</span><span class="money">${esc(IX.money(c.total))}</span></div>${tn ? `<div><span>Change</span><b class="money" style="color:var(--g2)">${esc(IX.money(Math.max(0, tn - c.total)))}</b></div>` : ''}`;
+    const tot = c.total; const notes = [tot, ...[500, 1000, 5000].filter(n => n > tot).slice(0, 3)].map(n => Math.ceil(n));
+    v.querySelector('#pquick').innerHTML = tot ? notes.map(n => `<button class="btn sm" data-tn="${n}">${n === Math.ceil(tot) ? 'Exact' : esc(IX.money(n, { d: 0 }))}</button>`).join('') : '';
+  };
+  v.addEventListener('click', e => {
+    const p = e.target.closest('[data-p]'); if (p) add(IX.get('products', p.dataset.p));
+    const dq = e.target.closest('[data-dq]'); if (dq) { const it = cart[+dq.dataset.dq]; it.qty--; if (it.qty <= 0) cart.splice(+dq.dataset.dq, 1); drawCart(); }
+    const iq = e.target.closest('[data-iq]'); if (iq) { cart[+iq.dataset.iq].qty++; drawCart(); }
+    const tn = e.target.closest('[data-tn]'); if (tn) { v.querySelector('#pt').value = tn.dataset.tn; drawCart(); }
+  });
+  v.querySelector('#pt').oninput = drawCart;
+  v.querySelector('#pclr').onclick = () => { cart = []; drawCart(); };
+  v.querySelector('#posSet').onclick = e => { e.preventDefault(); location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 60); };
+  v.querySelector('#pauto').onchange = e => IX.saveSettings({ thermal: { autoPrint: e.target.checked } });
+  IX.autocomplete(v.querySelector('#pcust'), qq => IX.S.customers.filter(c => !qq || c.name.toLowerCase().includes(qq) || (c.phone || '').includes(qq)).map(c => ({ label: c.name, hint: c.phone || '', c })), it => { cust = it.c; v.querySelector('#pcust').value = it.c.name; });
+  const pq = v.querySelector('#pq');
+  pq.oninput = e => { q = e.target.value.toLowerCase(); grid(); };
+  pq.onkeydown = e => { if (e.key !== 'Enter') return; const code = pq.value.trim().toLowerCase(); const p = IX.S.products.find(x => [x.barcode, x.sku].some(c => c && String(c).toLowerCase() === code)) || (IX.S.products.filter(x => x.name.toLowerCase().includes(code)).length === 1 ? IX.S.products.find(x => x.name.toLowerCase().includes(code)) : null);
+    if (p) { add(p); pq.value = ''; q = ''; grid(); } else IX.toast('No Exact Match — Tap The Product Instead.', 'err'); };
+  v.querySelector('#pgo').onclick = async () => {
+    if (!cart.length) { IX.toast('Cart Is Empty.', 'err'); return; }
+    const d = docOf(); const c = IX.calc(d); d.number = IX.nextNumber('receipt', false); d.status = 'sent'; d.salesperson = d.salesperson || '';
+    d.payments = [{ id: IX.uid('p'), date: d.date, amount: IX.round(c.total, 4), method: v.querySelector('#pm').value, ref: 'POS' }]; d.payMethod = v.querySelector('#pm').value;
+    if (cust) d.partySnap = { name: cust.name, phone: cust.phone };
+    const saved = IX.save('docs', d); IX.sfx('cash'); IX.confetti(); IX.toast(`Sale ${saved.number} Completed`);
+    if (v.querySelector('#pauto').checked) await IX.printDoc(saved, 'thermal'); else IX.viewDoc(saved.id);
+    cart = []; cust = null; v.querySelector('#pcust').value = ''; v.querySelector('#pt').value = ''; drawCart(); grid(); pq.focus();
+  };
+  grid(); drawCart();
+});
+}

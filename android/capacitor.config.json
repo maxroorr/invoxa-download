@@ -1,0 +1,8 @@
+{
+  "appId": "com.nexorallc.invoxa",
+  "appName": "INVOXA",
+  "webDir": "www",
+  "backgroundColor": "#05100b",
+  "android": { "allowMixedContent": false, "captureInput": true },
+  "server": { "androidScheme": "https" }
+}

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Adds the native Android project (first run), copies the web app, icons and signing setup.
+set -euo pipefail
+cd "$(dirname "$0")"
+[ -d android ] || npx cap add android
+npx cap sync android
+RES=android/app/src/main/res
+ICON=../server/public/brand/invoxa-icon-1024.png
+for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+  n=${d%%:*}; s=${d##*:}
+  mkdir -p $RES/mipmap-$n
+  convert $ICON -resize ${s}x${s} $RES/mipmap-$n/ic_launcher.png
+  cp $RES/mipmap-$n/ic_launcher.png $RES/mipmap-$n/ic_launcher_round.png
+  fs=$(( s * 108 / 48 )); convert $ICON -resize ${s}x${s} -gravity center -background none -extent ${fs}x${fs} $RES/mipmap-$n/ic_launcher_foreground.png
+done
+mkdir -p $RES/values
+cat > $RES/values/ic_launcher_background.xml <<'X'
+<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#05100B</color></resources>
+X
+sed -i 's/android:label="@string\/app_name"/android:label="INVOXA"/' android/app/src/main/AndroidManifest.xml || true
+# release signing
+cat >> android/app/build.gradle <<'G'
+
+android {
+    signingConfigs {
+        invoxa {
+            storeFile file(System.getenv('INVOXA_KEYSTORE') ?: '../../invoxa-release.jks')
+            storePassword System.getenv('INVOXA_KEYSTORE_PASS') ?: 'invoxa-nexora-2026'
+            keyAlias 'invoxa'
+            keyPassword System.getenv('INVOXA_KEYSTORE_PASS') ?: 'invoxa-nexora-2026'
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.invoxa; minifyEnabled false } }
+}
+G

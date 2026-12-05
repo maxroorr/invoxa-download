@@ -1,0 +1,10 @@
+/* Desktop window chrome: the top bar doubles as the Windows title bar */
+html.native #top{-webkit-app-region:drag;padding-right:150px;min-height:66px}
+html.native #top button,html.native #top input,html.native #top .me,html.native #top a,html.native #top .sync{-webkit-app-region:no-drag}
+html.native #side .brand{-webkit-app-region:drag}
+html.native #side .brand *{-webkit-app-region:no-drag}
+html.native #installBox{display:none}
+html.native ::-webkit-scrollbar{width:10px;height:10px}
+html.native ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:10px;border:2px solid var(--bg)}
+html.native ::-webkit-scrollbar-track{background:transparent}
+html.native .modal-bg{padding-top:74px}

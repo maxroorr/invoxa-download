@@ -1,0 +1,77 @@
+{
+  "name": "invoxa",
+  "version": "1.1.0",
+  "description": "INVOXA Invoice Studio - Free invoicing, POS, stock and reports. Made by NEXORA LLC.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "keywords": [],
+  "author": {
+    "name": "NEXORA LLC",
+    "email": "support@nexorallc.co",
+    "url": "https://www.nexorallc.co"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "resedit": "^2.0.3"
+  },
+  "productName": "INVOXA Invoice Studio",
+  "homepage": "https://www.nexorallc.co",
+  "build": {
+    "appId": "com.nexorallc.invoxa",
+    "productName": "INVOXA Invoice Studio",
+    "copyright": "Copyright (c) 2026 NEXORA LLC",
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*",
+      "build/icon.ico"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "asar": true,
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "INVOXA-Invoice-Studio-${version}-${arch}.${ext}",
+      "legalTrademarks": "INVOXA, NEXORA LLC",
+      "publisherName": "NEXORA LLC",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "INVOXA Invoice Studio",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "license": "build/license.txt",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "INVOXA-Setup.${ext}",
+      "uninstallDisplayName": "INVOXA Invoice Studio"
+    },
+    "afterPack": "./afterPack.js",
+    "publish": null
+  }
+}
