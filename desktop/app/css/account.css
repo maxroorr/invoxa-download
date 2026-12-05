@@ -88,3 +88,12 @@
 :root[data-theme=light] .made.nx img{filter:invert(1) hue-rotate(180deg)}
 @media (prefers-color-scheme:light){:root:not([data-theme=dark]) .made.nx img{filter:invert(1) hue-rotate(180deg)}}
 @media(max-width:860px){.ac-wrap{grid-template-columns:minmax(0,1fr)}.ac-side{text-align:center}.ac-side ul,.ac-nx{display:none}.ac-logo{margin:0 auto}.ac-side h1{font-size:38px}.plans{grid-template-columns:minmax(0,1fr)}.co-methods{grid-template-columns:minmax(0,1fr)}.plan-chip span{display:none}}
+
+.nx-lock{display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.nx-lock img{width:28px;height:auto;filter:none!important}
+.nx-lock>span{display:flex;flex-direction:column;line-height:1}
+.nx-lock b{font:700 17px var(--f1);letter-spacing:.06em;color:var(--ink)}
+.nx-lock small{font:600 9px var(--f1);letter-spacing:.3em;color:var(--ink2);margin-top:2px}
+#acct .nx-lock b{color:#fff}#acct .nx-lock small{color:#9fbcad}
+.ac-wait{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px}
+.ac-wait .spin{width:28px;height:28px;border-radius:50%;border:3px solid #19d27f;border-right-color:transparent;animation:spin .8s linear infinite}

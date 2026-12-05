@@ -57,6 +57,7 @@ const licValid = p => p && (p.plan === 'lifetime' || !p.exp || p.exp > Date.now(
 /* ---------------- gate: runs before the app opens ---------------- */
 A.gate = async () => {
   if (!A.enabled) return { demo: true };
+  shell('<div class="ac-wait"><span class="spin"></span><p class="ac-sub">Connecting To INVOXA Cloud…</p></div>');
   await apiReady;
   const dev = await device(); A.device = dev;
   // public config (plans, signing key) — pin the key the first time
@@ -94,7 +95,7 @@ function shell(inner) {
   el.hidden = false; el.innerHTML = `<div class="ac-bg"><div class="ac-orb a"></div><div class="ac-orb b"></div></div>
    <div class="ac-wrap"><div class="ac-side"><svg viewBox="0 0 512 512" class="ac-logo"><use href="#ix-mark"/></svg><h1>INVOXA</h1><p>Invoice Studio</p>
      <ul><li>Invoices, Quotes And Receipts In Seconds</li><li>Quick POS With Thermal Printing</li><li>Stock, Reports And Automation</li><li>Your Data On PC, Phone And Web</li></ul>
-     <div class="ac-nx"><img src="https://www.nexorallc.co/assets/brand/logo-full-white.png" alt="NEXORA LLC"><span>Made By NEXORA LLC</span></div></div>
+     <div class="ac-nx"><span class="nx-lock"><img src="brand/nexora-n.png" alt=""><span><b>NEXORA</b><small>LLC</small></span></span><span>Made By NEXORA LLC</span></div></div>
    <div class="ac-card">${inner}</div></div>`;
   return el;
 }
