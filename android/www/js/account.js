@@ -2,7 +2,10 @@
 {
 const IX = window.IX; const { $, $$, esc } = IX;
 const BUILD = window.INVOXA_BUILD || null;          // { api, platform } — absent in the free demo (artifact)
-const API = BUILD ? BUILD.api : '';
+let API = BUILD ? BUILD.api : '';
+// pick the first INVOXA Cloud address that answers (custom domain first, then the backup address)
+const apiReady = (async () => { const list = (BUILD && BUILD.apis) || [API]; if (list.length < 2) return;
+  for (const u of list) { try { const c = new AbortController(); setTimeout(() => c.abort(), 6000); const r = await fetch(u + '/api/health', { signal: c.signal }); const j = r.ok ? await r.json().catch(() => null) : null; if (j && j.app === 'INVOXA Cloud') { API = u; return; } } catch (e) {} } })();
 const N = window.native || null;
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && /nexorallc\.co/.test(t.src || '')) t.remove(); }, true);
 const A = IX.Account = { enabled: !!BUILD, token: '', me: null, org: null, license: null, pub: null, plans: null, cfg: null };
@@ -54,6 +57,7 @@ const licValid = p => p && (p.plan === 'lifetime' || !p.exp || p.exp > Date.now(
 /* ---------------- gate: runs before the app opens ---------------- */
 A.gate = async () => {
   if (!A.enabled) return { demo: true };
+  await apiReady;
   const dev = await device(); A.device = dev;
   // public config (plans, signing key) — pin the key the first time
   try { const pub = await api('/api/public'); A.cfg = pub; A.plans = pub.plans; if (!ST.pub) { ST.pub = pub.publicKey; persist(); } ST.cfg = pub; persist(); }
