@@ -190,6 +190,7 @@ const NAV = [
 IX.buildNav = () => {
   $('#nav').innerHTML = NAV.map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
     `<a class="nav-a" href="#${r}" data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('');
+  const A = IX.Account; if (A && A.me && A.me.user && A.me.user.role === 'admin' && A.addAdminNav) A.addAdminNav();
 };
 IX.alerts = () => {
   const out = []; const t = IX.today(); const s = IX.S.settings;

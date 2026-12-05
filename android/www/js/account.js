@@ -293,9 +293,11 @@ function paintPlanChip() {
 }
 A.paint = paintPlanChip;
 IX.route && IX.route('account', async v => {
+  const me0 = A.me;
   if (!A.enabled) { v.innerHTML = IX.empty('Free Demo', 'Accounts, plans and cloud sync are available in the INVOXA app.'); return; }
-  v.innerHTML = `<div class="page-h"><div><h1>Plan & Account</h1><p>Your Plan, Systems, Team And Billing.</p></div><button class="btn" id="acSO">Sign Out</button></div><div id="acB"><p class="dim">Loading…</p></div>`;
+  v.innerHTML = `<div class="page-h"><div><h1>Plan & Account</h1><p>Your Plan, Systems, Team And Billing.</p></div><div class="row">${me0 && me0.user.role === 'admin' ? '<button class="btn primary" id="acAD">Admin Dashboard</button>' : ''}<button class="btn" id="acSO">Sign Out</button></div></div><div id="acB"><p class="dim">Loading…</p></div>`;
   $('#acSO', v).onclick = () => signOut();
+  const ad = $('#acAD', v); if (ad) ad.onclick = () => A.openAdmin();
   let me; try { me = A.me = await api('/api/me'); } catch (e) { $('#acB', v).innerHTML = `<p class="dim">${esc(e.message)}</p>`; return; }
   const o = me.orgs.find(x => x.id === ST.org) || me.orgs[0]; A.org = o; const owner = o.role === 'owner';
   const days = o.expires ? Math.ceil((o.expires - Date.now()) / 864e5) : null;
