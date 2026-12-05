@@ -77,6 +77,7 @@ A.gate = async () => {
       await message('Cannot Reach INVOXA Cloud', e.message + (ST.lic ? '' : ' INVOXA needs the internet once to activate this system.'), 'Try Again');
     }
   }
+  hideShell();
   try { A.me = await api('/api/me'); } catch (e) {}
   if (A.me && A.me.user && A.me.user.role === 'admin') addAdminNav();
   setInterval(recheck, 6 * 3600e3);
