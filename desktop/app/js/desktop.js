@@ -114,3 +114,13 @@ if (N) {
   };
 }
 }
+
+/* update ready banner */
+if (window.native && window.native.onUpdateReady) window.native.onUpdateReady(v => {
+  if (document.getElementById('updBar')) return;
+  const b = document.createElement('div'); b.id = 'updBar';
+  b.innerHTML = `<span>INVOXA ${v ? 'Version ' + v + ' ' : ''}Is Ready — Restart To Update</span><button>Restart Now</button><a href="#" aria-label="Later">Later</a>`;
+  b.querySelector('button').onclick = () => window.native.installUpdate();
+  b.querySelector('a').onclick = e => { e.preventDefault(); b.remove(); };
+  document.body.appendChild(b);
+});

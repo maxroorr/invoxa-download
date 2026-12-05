@@ -48,7 +48,18 @@ function createWindow() {
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { dailyBackup(); createWindow(); });
+app.whenReady().then(() => { dailyBackup(); createWindow(); setupUpdates(); });
+
+/* ---- automatic updates: downloads new versions from the INVOXA download page in the background ---- */
+let autoUpdater = null; try { ({ autoUpdater } = require('electron-updater')); } catch (e) {}
+function setupUpdates() {
+  if (!autoUpdater || !app.isPackaged) return;
+  autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', info => { if (win && !win.isDestroyed()) win.webContents.send('update:ready', info && info.version); });
+  const check = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(check, 8000); setInterval(check, 3 * 3600e3);
+}
+ipcMain.handle('update:install', () => { if (autoUpdater) setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
 app.on('window-all-closed', () => app.quit());
 
 /* ---------- data ---------- */

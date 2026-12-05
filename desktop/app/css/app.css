@@ -328,7 +328,7 @@ input[type=color].in{padding:4px;width:64px}
   .only-m{display:grid}
   .hero{grid-template-columns:minmax(0,1fr)}.hero-3d{min-height:200px}
   .g3{grid-template-columns:minmax(0,1fr)}.set-layout{grid-template-columns:minmax(0,1fr)}
-  .set-nav{position:static;flex-direction:row;overflow-x:auto}.set-nav button{white-space:nowrap}
+  .set-nav{position:static;flex-direction:row;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:4px}.set-nav::-webkit-scrollbar{display:none}.set-nav button{white-space:nowrap;flex:none}
   .search-trigger kbd,.sync b{display:none}
 }
 @media(max-width:600px){

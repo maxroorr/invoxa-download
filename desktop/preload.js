@@ -15,5 +15,7 @@ contextBridge.exposeInMainWorld('native', {
   secureGet: (k) => ipcRenderer.sendSync('secure:get', k),
   secureSet: (k, v) => ipcRenderer.sendSync('secure:set', k, v),
   openExternal: (u) => ipcRenderer.invoke('app:external', u),
-  openAdmin: (u) => ipcRenderer.invoke('app:admin', u)
+  openAdmin: (u) => ipcRenderer.invoke('app:admin', u),
+  onUpdateReady: (cb) => ipcRenderer.on('update:ready', (e, v) => cb(v)),
+  installUpdate: () => ipcRenderer.invoke('update:install')
 });

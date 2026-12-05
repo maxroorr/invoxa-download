@@ -22,7 +22,12 @@ jobs:
           npm install --no-audit --no-fund
           npx electron-builder --win nsis --x64 --publish never
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: desktop/dist/INVOXA-Setup.exe }
+        with:
+          name: windows
+          path: |
+            desktop/dist/INVOXA-Setup.exe
+            desktop/dist/INVOXA-Setup.exe.blockmap
+            desktop/dist/latest.yml
 
   android:
     runs-on: ubuntu-latest
@@ -56,12 +61,16 @@ jobs:
     needs: [windows, android]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
       - name: Publish Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          if [[ "$GITHUB_REF" != refs/tags/* ]]; then TAG="build-$(date +%Y%m%d-%H%M)"; fi
-          gh release create "$TAG" out/INVOXA-Setup.exe out/INVOXA-Android.apk --repo "$GITHUB_REPOSITORY" --title "INVOXA $TAG" --notes "INVOXA Invoice Studio — Windows installer and Android app. Made by NEXORA LLC." --latest
+          VER=$(node -p "require('./desktop/package.json').version")
+          TAG="v$VER"
+          ls -la out
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag -y 2>/dev/null || true
+          gh release create "$TAG" out/INVOXA-Setup.exe out/INVOXA-Setup.exe.blockmap out/latest.yml out/INVOXA-Android.apk \
+            --repo "$GITHUB_REPOSITORY" --title "INVOXA $VER" --notes "INVOXA Invoice Studio $VER — Windows installer and Android app. Made by NEXORA LLC." --latest

@@ -97,3 +97,7 @@
 #acct .nx-lock b{color:#fff}#acct .nx-lock small{color:#9fbcad}
 .ac-wait{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px}
 .ac-wait .spin{width:28px;height:28px;border-radius:50%;border:3px solid #19d27f;border-right-color:transparent;animation:spin .8s linear infinite}
+.plan-chip{white-space:nowrap;flex:none}
+@media(max-width:600px){.plan-chip{height:30px;padding:0 10px}.plan-chip b{font-size:11px}
+  .ac-card{padding:24px 20px;border-radius:22px}.otp input{height:50px;font-size:22px}
+  .co-usdt{flex-direction:column;align-items:center}.co-copy code{font-size:12px}}

@@ -3,6 +3,17 @@
   "appName": "INVOXA",
   "webDir": "www",
   "backgroundColor": "#05100b",
-  "android": { "allowMixedContent": false, "captureInput": true },
-  "server": { "androidScheme": "https" }
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "server": {
+    "url": "https://invoxa.nexorallc.co/app/",
+    "androidScheme": "https",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "invoxa.nexorallc.co",
+      "invoxa.nexorallc.workers.dev"
+    ]
+  }
 }

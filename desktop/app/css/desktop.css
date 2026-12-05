@@ -8,3 +8,8 @@ html.native ::-webkit-scrollbar{width:10px;height:10px}
 html.native ::-webkit-scrollbar-thumb{background:var(--line2);border-radius:10px;border:2px solid var(--bg)}
 html.native ::-webkit-scrollbar-track{background:transparent}
 html.native .modal-bg{padding-top:74px}
+
+#updBar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:950;display:flex;align-items:center;gap:14px;padding:12px 14px 12px 18px;border-radius:16px;background:#0b1c14;color:#e9f6ef;border:1px solid #1f4a35;box-shadow:0 24px 60px -20px rgba(0,0,0,.6);font-weight:600;animation:updin .4s cubic-bezier(.2,.9,.3,1.2)}
+#updBar button{border:0;border-radius:11px;padding:9px 14px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#3cf0a0,#00a862);color:#03170e}
+#updBar a{color:#8fb3a2;font-size:13px;text-decoration:none}
+@keyframes updin{from{opacity:0;transform:translate(-50%,20px)}}
