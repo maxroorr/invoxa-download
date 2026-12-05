@@ -73,7 +73,7 @@ IX.rangeDates = (k) => {
 };
 
 IX.route('invoices', v => docList(v, ['invoice', 'receipt', 'credit', 'delivery'], {
-  title: 'Invoices', sub: 'Every Sale In One Place — Invoices, Receipts, Credit Notes And Delivery Notes.', kpi: 'Total Billed', emptyT: 'No Invoices Yet', emptyX: 'Create Your First Invoice In Under A Minute — It Is Free Forever.',
+  title: 'Invoices', sub: 'Every Sale In One Place — Invoices, Receipts, Credit Notes And Delivery Notes.', kpi: 'Total Billed', emptyT: 'No Invoices Yet', emptyX: 'Create Your First Invoice In Under A Minute.',
   buttons: `<button class="btn" data-new="receipt"><svg class="i"><use href="#i-receipt"/></svg>Sales Receipt</button><button class="btn" data-new="credit">Credit Note</button><button class="btn primary" data-new="invoice"><svg class="i"><use href="#i-plus"/></svg>New Invoice</button>`,
   segs: [['all', 'All'], ['unpaid', 'Unpaid'], ['overdue', 'Overdue'], ['partial', 'Partially Paid'], ['paid', 'Paid'], ['draft', 'Drafts'], ['receipt', 'Receipts'], ['credit', 'Credit Notes'], ['delivery', 'Delivery Notes']]
 }));
