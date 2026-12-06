@@ -1,6 +1,6 @@
 {
   "name": "invoxa",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "INVOXA Invoice Studio - Free invoicing, POS, stock and reports. Made by NEXORA LLC.",
   "main": "main.js",
   "scripts": {
