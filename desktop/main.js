@@ -28,19 +28,22 @@ function dailyBackup() {
 }
 
 function createWindow() {
-  const st = readJSON(WIN_FILE, { width: 1400, height: 880, max: true });
+  const st = readJSON(WIN_FILE, { width: 1400, height: 880, max: true, full: true });
+  if (st.full === undefined) st.full = true;
   win = new BrowserWindow({
     width: st.width, height: st.height, x: st.x, y: st.y, minWidth: 980, minHeight: 640,
     title: 'INVOXA Invoice Studio', backgroundColor: '#f4f6f5', show: false,
     icon: path.join(__dirname, 'build', 'icon.ico'),
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: '#4c5a54', height: 60 },
+    frame: false,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: true }
   });
   Menu.setApplicationMenu(null); nativeTheme.themeSource = 'light';
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
-  win.once('ready-to-show', () => { if (st.max) win.maximize(); win.show(); });
-  const saveState = () => { if (!win || win.isDestroyed()) return; const b = win.getNormalBounds(); fs.writeFileSync(WIN_FILE, JSON.stringify({ ...b, max: win.isMaximized() })); };
+  win.once('ready-to-show', () => { if (st.max) win.maximize(); if (st.full) win.setFullScreen(true); win.show(); });
+  win.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'F11') { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); } });
+  const tellFull = () => { try { win.webContents.send('win:full', win.isFullScreen()); } catch (e) {} };
+  win.on('enter-full-screen', tellFull); win.on('leave-full-screen', tellFull);
+  const saveState = () => { if (!win || win.isDestroyed()) return; const b = win.getNormalBounds(); fs.writeFileSync(WIN_FILE, JSON.stringify({ ...b, max: win.isMaximized(), full: win.isFullScreen() })); };
   win.on('close', saveState);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^(https?|mailto):/.test(url)) shell.openExternal(url); } });
@@ -58,6 +61,11 @@ function setupUpdates() {
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
   setTimeout(check, 8000); setInterval(check, 3 * 3600e3);
 }
+ipcMain.handle('win:min', () => { win && win.minimize(); return true; });
+ipcMain.handle('win:max', () => { if (!win) return false; if (win.isFullScreen()) win.setFullScreen(false); else if (win.isMaximized()) win.unmaximize(); else win.maximize(); return true; });
+ipcMain.handle('win:fullToggle', () => { if (!win) return false; win.setFullScreen(!win.isFullScreen()); return win.isFullScreen(); });
+ipcMain.handle('win:isFull', () => !!(win && win.isFullScreen()));
+ipcMain.handle('win:close', () => { win && win.close(); return true; });
 ipcMain.handle('update:install', () => { if (autoUpdater) setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
 app.on('window-all-closed', () => app.quit());
 

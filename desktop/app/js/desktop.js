@@ -4,6 +4,18 @@ const IX = window.IX; const N = window.native;
 if (N) {
   IX.native = true;
   document.documentElement.classList.add('native');
+  /* window controls live inside the app bar (no Windows title-bar buttons over the app) */
+  if (N.winMin) {
+    const box = document.createElement('div'); box.className = 'winctl';
+    box.innerHTML = `<button data-w="min" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 24 24"><path d="M6 12h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button data-w="full" title="Full Screen (F11)" aria-label="Full Screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button data-w="close" class="x" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>`;
+    const place = () => { const tr = document.querySelector('#top .top-r'); if (tr && !tr.contains(box)) tr.appendChild(box); };
+    place(); document.addEventListener('DOMContentLoaded', place);
+    box.onclick = e => { const b = e.target.closest('[data-w]'); if (!b) return; const w = b.dataset.w; if (w === 'min') N.winMin(); else if (w === 'full') N.winFull(); else N.winClose(); };
+    const mark = v => document.documentElement.classList.toggle('fullscr', !!v);
+    N.onFull && N.onFull(mark); N.winIsFull && N.winIsFull().then(mark);
+  }
   const { $, esc } = IX;
 
   /* ---- storage: one JSON file in the app's data folder (+ daily auto-backups in Documents\INVOXA\Backups) ---- */

@@ -17,5 +17,11 @@ contextBridge.exposeInMainWorld('native', {
   openExternal: (u) => ipcRenderer.invoke('app:external', u),
   openAdmin: (u) => ipcRenderer.invoke('app:admin', u),
   onUpdateReady: (cb) => ipcRenderer.on('update:ready', (e, v) => cb(v)),
-  installUpdate: () => ipcRenderer.invoke('update:install')
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  winMin: () => ipcRenderer.invoke('win:min'),
+  winMax: () => ipcRenderer.invoke('win:max'),
+  winFull: () => ipcRenderer.invoke('win:fullToggle'),
+  winIsFull: () => ipcRenderer.invoke('win:isFull'),
+  winClose: () => ipcRenderer.invoke('win:close'),
+  onFull: (cb) => ipcRenderer.on('win:full', (e, v) => cb(v))
 });

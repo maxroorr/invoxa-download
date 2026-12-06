@@ -1,12 +1,18 @@
 /* Desktop window chrome: the top bar doubles as the Windows title bar */
-html.native #top{-webkit-app-region:drag;padding-right:150px;min-height:60px}
-html.native #top button,html.native #top input,html.native #top .me,html.native #top a,html.native #top .sync{-webkit-app-region:no-drag}
+html.native #top{-webkit-app-region:drag;min-height:60px}
+html.native.fullscr #top{-webkit-app-region:no-drag}
+html.native #top .winctl,html.native #top button,html.native #top input,html.native #top .me,html.native #top a,html.native #top .sync{-webkit-app-region:no-drag}
 html.native #side .brand{-webkit-app-region:drag}
 html.native #side .brand *{-webkit-app-region:no-drag}
 html.native #installBox{display:none}
-html.native .modal-bg{padding-top:68px}
 
 #updBar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:950;display:flex;align-items:center;gap:14px;padding:12px 14px 12px 18px;border-radius:16px;background:#fff;color:#101a16;border:1px solid #e6ebe8;box-shadow:0 20px 50px -20px rgba(16,40,30,.35);font-weight:600;animation:updin .4s cubic-bezier(.2,.9,.3,1.2)}
 #updBar button{border:0;border-radius:11px;padding:9px 14px;font-weight:700;cursor:pointer;background:#0a9d61;color:#fff}
 #updBar a{color:#86938d;font-size:13px;text-decoration:none}
 @keyframes updin{from{opacity:0;transform:translate(-50%,20px)}}
+
+.winctl{display:flex;gap:2px;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
+.winctl button{width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:var(--ink3);cursor:pointer;display:grid;place-items:center;transition:background .12s,color .12s}
+.winctl button svg{width:16px;height:16px}
+.winctl button:hover{background:var(--card3);color:var(--ink)}
+.winctl button.x:hover{background:#e5482f;color:#fff}
