@@ -105,3 +105,9 @@
 
 .ann.inline{position:relative;left:auto;top:auto;transform:none;margin:12px clamp(12px,2.6vw,28px) 0;max-width:none;box-shadow:none;animation:fade .2s;z-index:1}
 .ann.inline .ann-t{flex:1}
+:root[data-theme=dark] .ac-bg{background:radial-gradient(90% 70% at 85% 0%,#173d2e 0%,#0d1411 55%),#0d1411}
+:root[data-theme=dark] .ac-card{background:var(--card);box-shadow:0 30px 70px -30px rgba(0,0,0,.7)}
+:root[data-theme=dark] .otp input{background:var(--card2)}
+:root[data-theme=dark] .pl.hot{background:linear-gradient(170deg,#173d2e,var(--card) 55%)}
+:root[data-theme=dark] .ann{background:var(--card)}
+:root[data-theme=dark] .co-qr{background:#fff}

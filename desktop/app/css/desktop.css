@@ -16,3 +16,4 @@ html.native #installBox{display:none}
 .winctl button svg{width:16px;height:16px}
 .winctl button:hover{background:var(--card3);color:var(--ink)}
 .winctl button.x:hover{background:#e5482f;color:#fff}
+:root[data-theme=dark] #updBar{background:#141d19;color:#e8efeb;border-color:#24312b}

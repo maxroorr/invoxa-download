@@ -92,6 +92,14 @@ function wire() {
   });
   $('#searchBtn').onclick = () => IX.palette();
   $('#bellBtn').onclick = () => IX.alertsPanel();
+  const paintTheme = () => { const p = IXTheme.get(); $('#themeBtn use').setAttribute('href', p === 'auto' ? '#i-auto' : p === 'dark' ? '#i-moon' : '#i-sun'); };
+  IX.paintTheme = paintTheme; paintTheme();
+  $('#themeBtn').onclick = e => { e.stopPropagation(); const old = document.querySelector('.theme-dd'); if (old) { old.remove(); return; }
+    const cur = IXTheme.get(); const dd = document.createElement('div'); dd.className = 'theme-dd';
+    dd.innerHTML = [['light', 'sun', 'Light', 'Bright Theme All Day'], ['dark', 'moon', 'Dark', 'Easy On The Eyes At Night'], ['auto', 'auto', 'Auto (Morning & Night)', 'Light 6 AM – 6 PM, Dark After']].map(([k, ic, l, sub]) => `<button data-th="${k}" class="${k === cur ? 'on' : ''}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}<small>${sub}</small></span></button>`).join('');
+    $('#themeBtn').parentElement.appendChild(dd);
+    dd.onclick = ev => { const b = ev.target.closest('[data-th]'); if (!b) return; IXTheme.set(b.dataset.th); IX.saveSettings({ theme: b.dataset.th }); paintTheme(); dd.remove(); IX.render(); };
+    setTimeout(() => document.addEventListener('click', function off(ev) { if (!dd.contains(ev.target)) { dd.remove(); document.removeEventListener('click', off); } }), 0); };
   $('#soundBtn').onclick = () => { IX.saveSettings({ sound: !IX.S.settings.sound }); IX.paintSound(); IX.sfx('pop'); };
   IX.closeSide = () => { $('#side').classList.remove('open'); $('#sideScrim').classList.remove('on'); };
   const openSide = () => { $('#side').classList.add('open'); $('#sideScrim').classList.add('on'); };
@@ -112,6 +120,7 @@ function wire() {
 (async function boot() {
   const t0 = performance.now();
   IX.Store.loadLocal(); IX.bump();
+  if (IX.S.settings.theme && IX.S.settings.theme !== IXTheme.get()) IXTheme.set(IX.S.settings.theme);
   if (!IX.S.settings.ui12) { IX.S.settings.sound = false; IX.S.settings.ui12 = true; }
   try { const b = window.INVOXA_BUILD; $('#verTxt').textContent = 'INVOXA Invoice Studio' + (b && b.version ? ' v' + b.version : ''); } catch (e) {}
   IX.injectPaperCSS(); IX.buildNav(); wire(); IX.paintMe(); IX.paintSound(); IX.setSync('local');

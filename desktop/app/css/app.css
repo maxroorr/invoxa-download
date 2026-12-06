@@ -468,3 +468,40 @@ input[type=color].in{padding:4px;width:64px}
   .foot{display:none}
 }
 @keyframes sheet{from{transform:translateY(40px);opacity:0}}
+
+/* ---------- Night theme (Settings → Theme: Light / Dark / Auto by time of day) ---------- */
+:root[data-theme=dark]{color-scheme:dark;
+--bg:#0d1411;--card:#141d19;--card2:#18231e;--card3:#1e2a25;
+--ink:#e8efeb;--ink2:#a7b6af;--ink3:#73847c;
+--line:#24312b;--line2:#2f3e37;
+--g:#19b979;--g2:#3fd69a;--g3:#17342a;--mist:#163027;--glow:rgba(25,185,121,.22);
+--coral:#ff6a52;--coral-s:#3a1f1a;--amber:#f0b03a;--amber-s:#342a14;--blue:#5b93ff;--blue-s:#1a2640;--violet:#9886ff;--violet-s:#241f40;
+--sh:0 1px 2px rgba(0,0,0,.3);--sh2:0 18px 40px -18px rgba(0,0,0,.6),0 2px 6px -2px rgba(0,0,0,.3)}
+:root[data-theme=dark] ::selection{background:#235a43}
+:root[data-theme=dark] #side{background:#101815}
+:root[data-theme=dark] #top{background:rgba(13,20,17,.88)}
+:root[data-theme=dark] .btn:hover{background:var(--card2);border-color:#2f5a47}
+:root[data-theme=dark] .btn.primary{color:#04170e;background:linear-gradient(180deg,#2bd28e,#19b979);border-color:#16a56c}
+:root[data-theme=dark] .btn.primary:hover{color:#04170e}
+:root[data-theme=dark] .tbl tbody tr:hover{background:var(--card2)}
+:root[data-theme=dark] .chip.on{color:var(--bg)}
+:root[data-theme=dark] .hero{background:radial-gradient(120% 160% at 100% 0%,#173d2e 0%,#141d19 55%)}
+:root[data-theme=dark] .welcome{background:linear-gradient(120deg,#16302a,#141d19 70%);border-color:#24443a}
+:root[data-theme=dark] .toast{background:#e8efeb;color:#101a16}
+:root[data-theme=dark] .toast.err{background:var(--card);color:var(--ink);border-color:#5a2a22}
+:root[data-theme=dark] .pcard .pcat{background:rgba(20,29,25,.92)}
+:root[data-theme=dark] .paper-wrap{background:#0a100d}
+:root[data-theme=dark] #tabbar{background:#121a16 !important}
+:root[data-theme=dark] #banner{border-color:#24443a}
+:root[data-theme=dark] .pill.partial{color:#f0b03a}
+:root[data-theme=dark] #lock{background:radial-gradient(90% 70% at 50% 0%,#173d2e,var(--bg) 70%)}
+:root[data-theme=dark] *::-webkit-scrollbar-thumb{background:#2c3a33;background-clip:padding-box}
+:root[data-theme=dark] .kpi.coral .val,:root[data-theme=dark] .money{color:inherit}
+:root[data-theme=dark] input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1)}
+.theme-dd{position:absolute;right:0;top:calc(100% + 6px);z-index:50;min-width:230px;padding:6px;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh2)}
+.theme-dd button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:9px;background:transparent;cursor:pointer;text-align:left;font-weight:600;font-size:13.5px;color:var(--ink)}
+.theme-dd button small{display:block;font-weight:500;color:var(--ink3);font-size:11.5px}
+.theme-dd button:hover{background:var(--card3)}.theme-dd button.on{background:var(--g3);color:var(--g2)}
+.theme-dd .i{width:18px;height:18px}
+th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--ink)}th.sortable.on{color:var(--g2)}
+th.sortable .sa{margin-left:5px;font-size:9px;opacity:.6}th.sortable.on .sa{opacity:1}

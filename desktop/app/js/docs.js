@@ -5,11 +5,12 @@ const T = IX.DOC_TYPES;
 
 /* ================= LISTS ================= */
 function docList(v, types, opt) {
-  let filter = opt.filter || 'all', q = '', range = 'all';
+  let filter = opt.filter || 'all', q = '', range = 'all'; let sort = (IX.S.settings.listSort || 'date:desc');
   v.innerHTML = `<div class="page-h"><div><h1>${esc(opt.title)}</h1><p>${esc(opt.sub)}</p></div>
     <div class="row">${opt.buttons}</div></div>
     <div class="row" style="margin-bottom:14px"><div class="seg" id="fseg"></div><div class="grow"></div>
       <select class="in sm" id="rng" style="width:auto"><option value="all">All Time</option><option value="month">This Month</option><option value="lastmonth">Last Month</option><option value="quarter">This Quarter</option><option value="year">This Year</option></select>
+      <select class="in sm" id="srt" style="width:auto" aria-label="Sort">${[['date:desc', 'Newest First'], ['date:asc', 'Oldest First'], ['total:desc', 'Amount: High To Low'], ['total:asc', 'Amount: Low To High'], ['due:asc', 'Due Date: Soonest'], ['bal:desc', 'Balance: Highest'], ['party:asc', 'Name: A To Z'], ['party:desc', 'Name: Z To A'], ['num:desc', 'Number: Descending'], ['num:asc', 'Number: Ascending']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
       <div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Number, Customer…"></div>
       <button class="btn sm" id="csv"><svg class="i"><use href="#i-pdf"/></svg>Export CSV</button></div>
     <div id="sum" class="grid g4" style="margin-bottom:14px"></div><div id="lst"></div>`;
@@ -18,11 +19,19 @@ function docList(v, types, opt) {
   seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; filter = b.dataset.k; $$('button', seg).forEach(x => x.classList.toggle('on', x === b)); draw(); IX.sfx('tap'); };
   $('#q', v).oninput = e => { q = e.target.value.toLowerCase(); draw(); };
   $('#rng', v).onchange = e => { range = e.target.value; draw(); };
+  const setSort = k => { sort = k; $('#srt', v).value = k; IX.S.settings.listSort = k; IX.save('settings', IX.S.settings, true); draw(); };
+  $('#srt', v).value = sort; if (!$('#srt', v).value) { sort = 'date:desc'; $('#srt', v).value = sort; }
+  $('#srt', v).onchange = e => setSort(e.target.value);
   const inRange = d => { if (range === 'all') return true; const [a, b] = IX.rangeDates(range); return d.date >= a && d.date <= b; };
   const rows = () => IX.S.docs.filter(d => types.includes(d.type) && inRange(d)).filter(d => {
     const st = IX.status(d); if (filter !== 'all' && !(filter === st || filter === d.type || (filter === 'unpaid' && ['sent', 'partial', 'overdue'].includes(st)))) return false;
     if (!q) return true; return (d.number + ' ' + (IX.party(d).name || '') + ' ' + (d.po || '')).toLowerCase().includes(q);
-  }).sort((a, b) => (b.date + b.number).localeCompare(a.date + a.number));
+  }).sort((a, b) => {
+    const [k, dir] = sort.split(':'); const m = dir === 'asc' ? 1 : -1;
+    const key = d => k === 'total' ? IX.calc(d).total : k === 'bal' ? IX.calc(d).due : k === 'due' ? (d.due || '9999') : k === 'party' ? (IX.party(d).name || '').toLowerCase() : k === 'num' ? d.number : d.date;
+    const x = key(a), y = key(b); let r = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+    if (!r) r = ((a.createdAt || 0) - (b.createdAt || 0)) || String(a.number).localeCompare(String(b.number), undefined, { numeric: true });
+    return r * m; });
   const draw = () => {
     const list = rows(); const all = IX.S.docs.filter(d => types.includes(d.type) && inRange(d) && !d.void && d.status !== 'draft');
     const tot = all.reduce((a, d) => a + IX.calc(d).total * (d.type === 'credit' ? -1 : 1), 0);
@@ -31,13 +40,14 @@ function docList(v, types, opt) {
     $('#sum', v).innerHTML = [[opt.kpi || 'Total Value', tot, 'doc'], ['Collected', paid, 'check'], ['Outstanding', tot - paid, 'wallet'], ['Overdue', od, 'bell']].map(([l, n, ic], i) =>
       `<div class="card kpi tilt ${i === 3 ? 'coral' : ''}"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-${ic}"/></svg></span>${l}</div><div class="val money" data-count="${n}">${esc(IX.money(n))}</div></div>`).join('');
     IX.countUp($('#sum', v));
-    $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Number</th><th>${opt.party || 'Customer'}</th><th>Date</th><th>Due</th><th>Status</th><th class="r">Total</th><th class="r">Balance</th><th></th></tr></thead><tbody>
+    $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr>${[['num', 'Number'], ['party', opt.party || 'Customer'], ['date', 'Date'], ['due', 'Due'], ['', 'Status'], ['total', 'Total', 'r'], ['bal', 'Balance', 'r']].map(([k, l, c]) => { const [sk, sd] = sort.split(':'); return k ? `<th class="sortable ${c || ''} ${sk === k ? 'on' : ''}" data-sort="${k}">${esc(l)}<span class="sa">${sk === k ? (sd === 'asc' ? '▲' : '▼') : '↕'}</span></th>` : `<th>${esc(l)}</th>`; }).join('')}<th></th></tr></thead><tbody>
       ${list.slice(0, 400).map(d => { const c = IX.calc(d); const st = IX.status(d); return `<tr class="click" data-id="${d.id}"><td><b>${esc(d.number)}</b>${types.length > 1 ? `<br><span class="tag">${esc(T[d.type].label)}</span>` : ''}${d.recurring?.active ? ' <span class="tag">Recurring</span>' : ''}</td><td>${esc(IX.party(d).name || '—')}</td><td>${esc(IX.fmtD(d.date, 'DD MMM YYYY'))}</td><td>${d.due ? esc(IX.fmtD(d.due, 'DD MMM YYYY')) : '—'}</td><td>${IX.pill(st)}</td><td class="r money">${esc(IX.money(c.total))}</td><td class="r money">${T[d.type].pay ? esc(IX.money(c.due)) : '—'}</td>
         <td class="r"><button class="btn sm ghost" data-quick="${d.id}" aria-label="Quick Actions"><svg class="i"><use href="#i-dots"/></svg></button></td></tr>`; }).join('')}
       </tbody></table></div>${list.length > 400 ? '<p class="dim">Showing The Latest 400 — Use Search Or Date Range To Narrow.</p>' : ''}`
       : IX.empty(opt.emptyT, opt.emptyX, `<button class="btn primary" data-new="${types[0]}"><svg class="i"><use href="#i-plus"/></svg>Create ${esc(T[types[0]].label)}</button>`);
   };
   v.addEventListener('click', e => {
+    const th = e.target.closest('th[data-sort]'); if (th) { const k = th.dataset.sort; const [sk, sd] = sort.split(':'); setSort(k + ':' + (sk === k ? (sd === 'asc' ? 'desc' : 'asc') : (['party', 'due', 'num'].includes(k) ? 'asc' : 'desc'))); return; }
     const qk = e.target.closest('[data-quick]'); if (qk) { e.stopPropagation(); quickMenu(qk, qk.dataset.quick); return; }
     const tr = e.target.closest('tr[data-id]'); if (tr) IX.viewDoc(tr.dataset.id);
     const nb = e.target.closest('[data-new]'); if (nb) IX.newDoc(nb.dataset.new);
