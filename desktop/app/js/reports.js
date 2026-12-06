@@ -9,75 +9,105 @@ const monthKey = s => s.slice(0, 7);
 const lastMonths = n => { const out = []; const d = new Date(); d.setDate(1); for (let i = n - 1; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push([`${x.getFullYear()}-${IX.pad(x.getMonth() + 1)}`, IX.MON[x.getMonth()]]); } return out; };
 
 /* ================= DASHBOARD ================= */
+const PERIODS = { month: ['This Month', 'lastmonth', 'Vs Last Month'], quarter: ['This Quarter', 'lastquarter', 'Vs Last Quarter'], year: ['This Year', 'lastyear', 'Vs Last Year'] };
+const ini = n => esc(String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase());
+const AV = ['#e7f6ee:#077e4d', '#e8f0fd:#2d6cdf', '#efecfe:#6a55f0', '#fdf3dc:#a96d00', '#fdece8:#c63c25'];
+const avs = n => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) | 0; const [b, f] = AV[Math.abs(h) % AV.length].split(':'); return `background:${b};color:${f}`; };
+const delta = (a, b) => { if (!b) return a ? '<span class="delta">New</span>' : '<span class="delta flat">—</span>'; const p = (a - b) / Math.abs(b) * 100; return `<span class="delta ${p < -0.5 ? 'neg' : p > 0.5 ? '' : 'flat'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0)}%</span>`; };
 IX.route('dashboard', v => {
-  const s = IX.S.settings; const t = IX.today(); const [ms, me] = IX.rangeDates('month'); const [ls, le] = IX.rangeDates('lastmonth');
-  const sd = salesDocs();
-  const rev = (a, b) => sd.filter(d => d.date >= a && d.date <= b).reduce((x, d) => x + sign(d) * IX.calc(d).total, 0);
-  const exp = (a, b) => IX.S.expenses.filter(x => x.date >= a && x.date <= b).reduce((y, x) => y + num(x.amount), 0);
-  const cogs = (a, b) => sd.filter(d => d.date >= a && d.date <= b).reduce((x, d) => x + sign(d) * IX.calc(d).cost, 0);
-  const revM = rev(ms, me), revL = rev(ls, le); const expM = exp(ms, me);
-  const outstanding = sd.filter(d => d.type !== 'credit').reduce((x, d) => x + Math.max(0, IX.calc(d).due), 0);
-  const overdueDocs = sd.filter(d => IX.status(d) === 'overdue'); const overdue = overdueDocs.reduce((x, d) => x + IX.calc(d).due, 0);
-  const profitM = revM - cogs(ms, me) - expM;
-  const chg = revL ? (revM - revL) / revL * 100 : 0;
-  const months = lastMonths(12);
-  const revS = months.map(([k]) => sd.filter(d => monthKey(d.date) === k).reduce((x, d) => x + sign(d) * IX.calc(d).total, 0));
-  const expS = months.map(([k]) => IX.S.expenses.filter(x => monthKey(x.date) === k).reduce((y, x) => y + num(x.amount), 0) + IX.S.docs.filter(d => live(d) && d.type === 'bill' && monthKey(d.date) === k).reduce((y, d) => y + IX.calc(d).total, 0));
-  const colS = months.map(([k]) => IX.S.docs.reduce((x, d) => x + (T[d.type].sale && d.type !== 'credit' ? (d.payments || []).filter(p => monthKey(p.date) === k).reduce((a, p) => a + num(p.amount), 0) : 0), 0));
-  const firstName = (s.company.name || '').split(' ')[0];
-  const hr = new Date().getHours(); const greet = hr < 12 ? 'Good Morning' : hr < 17 ? 'Good Afternoon' : 'Good Evening';
+  const s = IX.S.settings; const t = IX.today();
+  const per = PERIODS[s.dashPeriod] ? s.dashPeriod : 'month'; const [plabel, prevKey, vsTxt] = PERIODS[per];
+  const [ps, pe] = IX.rangeDates(per); const [qs, qe] = IX.rangeDates(prevKey);
+  const sd = salesDocs(); const inR = (d, a, b) => d >= a && d <= b;
+  const rev = (a, b) => sd.reduce((x, d) => x + (inR(d.date, a, b) ? sign(d) * IX.calc(d).total : 0), 0);
+  const cogs = (a, b) => sd.reduce((x, d) => x + (inR(d.date, a, b) ? sign(d) * IX.calc(d).cost : 0), 0);
+  const exp = (a, b) => IX.S.expenses.reduce((y, x) => y + (inR(x.date, a, b) ? num(x.amount) : 0), 0);
+  const col = (a, b) => IX.S.docs.reduce((x, d) => x + (T[d.type]?.sale && d.type !== 'credit' && !d.void ? (d.payments || []).reduce((y, p) => y + (inR(p.date || '', a, b) ? num(p.amount) : 0), 0) : 0), 0);
+  const revP = rev(ps, pe), revQ = rev(qs, qe), colP = col(ps, pe), colQ = col(qs, qe), expP = exp(ps, pe), expQ = exp(qs, qe);
+  const profP = revP - cogs(ps, pe) - expP, profQ = revQ - cogs(qs, qe) - expQ;
+  const open = sd.filter(d => d.type !== 'credit' && IX.calc(d).due > 0.004);
+  const outstanding = open.reduce((x, d) => x + IX.calc(d).due, 0);
+  const overdueDocs = open.filter(d => IX.status(d) === 'overdue'); const overdue = overdueDocs.reduce((x, d) => x + IX.calc(d).due, 0);
+  const months = lastMonths(12); const mk = new Map(months.map(([k], i) => [k, i]));
+  const revS = months.map(() => 0), expS = months.map(() => 0), colS = months.map(() => 0);
+  for (const d of sd) { const i = mk.get(monthKey(d.date || '')); if (i !== undefined) revS[i] += sign(d) * IX.calc(d).total; }
+  for (const x of IX.S.expenses) { const i = mk.get(monthKey(x.date || '')); if (i !== undefined) expS[i] += num(x.amount); }
+  for (const d of IX.S.docs) { if (live(d) && d.type === 'bill') { const i = mk.get(monthKey(d.date || '')); if (i !== undefined) expS[i] += IX.calc(d).total; }
+    if (T[d.type]?.sale && d.type !== 'credit' && !d.void) for (const p of d.payments || []) { const i = mk.get(monthKey(p.date || '')); if (i !== undefined) colS[i] += num(p.amount); } }
   const st = { paid: 0, sent: 0, partial: 0, overdue: 0 }; for (const d of sd) { if (d.type === 'credit') continue; const x = IX.status(d); if (x in st) st[x] += IX.calc(d).total; }
-  const custTotals = {}; for (const d of sd) { const n = IX.party(d).name || 'Walk-In'; custTotals[n] = (custTotals[n] || 0) + sign(d) * IX.calc(d).total; }
+  const custTotals = {}; for (const d of sd) { if (!inR(d.date, ps, pe)) continue; const n = IX.party(d).name || 'Walk-In'; custTotals[n] = (custTotals[n] || 0) + sign(d) * IX.calc(d).total; }
   const topC = Object.entries(custTotals).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const prodTotals = {}; for (const d of sd) for (const [i, it] of (d.items || []).entries()) { const k = it.name || '—'; prodTotals[k] = (prodTotals[k] || 0) + sign(d) * IX.calc(d).lines[i].total; }
+  const prodTotals = {}; for (const d of sd) { if (!inR(d.date, ps, pe)) continue; const c = IX.calc(d); for (const [i, it] of (d.items || []).entries()) { const k = it.name || '—'; prodTotals[k] = (prodTotals[k] || 0) + sign(d) * c.lines[i].total; } }
   const topP = Object.entries(prodTotals).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const recent = IX.S.docs.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 7);
+  const recent = IX.S.docs.filter(d => T[d.type]?.sale).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
   const alerts = IX.alerts();
+  const name = (s.company.name || '').trim(); const firstName = name && !/^your/i.test(name) ? name.split(' ')[0] : '';
+  const hr = new Date().getHours(); const greet = hr < 12 ? 'Good Morning' : hr < 17 ? 'Good Afternoon' : 'Good Evening';
+  const fresh = !IX.hasLocalData();
+  const setup = [['Business Details', !!(s.company.name && !/^your/i.test(s.company.name) && s.company.phone), "settings"], ['Add A Product', IX.S.products.length > 0, 'products'], ['Add A Customer', IX.S.customers.length > 0, 'customers'], ['Create An Invoice', IX.S.docs.length > 0, 'invoices']];
+  const setupLeft = setup.filter(x => !x[1]).length;
+  const sym = s.symbol || s.currency;
+  const kpis = [
+    ['Sales', revP, 'chart', '', delta(revP, revQ) + `<span>${vsTxt}</span>`, IX.spark(revS, '#0a9d61')],
+    ['Collected', colP, 'cash', 'blue', delta(colP, colQ) + `<span>${vsTxt}</span>`, IX.spark(colS, '#2d6cdf')],
+    ['Outstanding', outstanding, 'wallet', overdue > 0 ? 'coral' : 'amber', overdue > 0 ? `<b class="neg">${esc(IX.short(overdue))}</b><span>Overdue · ${overdueDocs.length} Invoice${overdueDocs.length === 1 ? '' : 's'}</span>` : `<span>${open.length} Open Invoice${open.length === 1 ? '' : 's'}</span>`, ''],
+    ['Net Profit', profP, 'star', 'violet', delta(profP, profQ) + `<span>After Costs & Expenses</span>`, '']
+  ];
+  const lst = (rows, emptyTxt) => rows.length ? `<div class="list">${rows.join('')}</div>` : `<p class="dim" style="margin:6px 0 2px;font-size:13px">${emptyTxt}</p>`;
 
   v.innerHTML = `
-  <div class="hero">
-    <div style="position:relative;z-index:1">
-      <div style="font-size:14px;color:#8fe8bd;font-weight:600">${greet}${firstName && firstName !== 'Your' ? ', ' + esc(firstName) : ''} · ${esc(IX.fmtD(t, 'DD MMM YYYY'))}</div>
-      <h1 style="margin-top:8px">${revM >= revL ? 'Sales Are Up This Month' : 'This Month So Far'}</h1>
-      <div class="big money" data-count="${revM}">${esc(IX.money(revM))}</div>
-      <p style="margin:0">${revL ? `${chg >= 0 ? '▲' : '▼'} ${Math.abs(chg).toFixed(1)}% Vs Last Month (${esc(IX.short(revL))}) · ` : ''}${esc(IX.money(outstanding))} Waiting To Be Collected</p>
-      <div class="actions"><button class="btn primary" data-act="new-invoice"><svg class="i"><use href="#i-plus"/></svg>New Invoice</button><a class="btn" href="#pos"><svg class="i"><use href="#i-scan"/></svg>Quick POS</a><button class="btn" data-act="new-quote">New Quote</button><button class="btn" data-act="new-expense">Add Expense</button></div>
-    </div>
-    <div class="hero-3d" id="h3d"><div class="hero-chip" style="top:6%;right:4%"><span>Collected This Month</span><b class="money">${esc(IX.short(colS[11]))}</b></div><div class="hero-chip" style="bottom:4%;left:6%;animation-delay:-2s"><span>Paid Invoices</span><b>${sd.filter(d => IX.status(d) === 'paid').length}</b></div></div>
+  <div class="dash-h">
+    <div><div class="dim" style="font-size:13px;font-weight:600">${greet}${firstName ? ', ' + esc(firstName) : ''} · ${esc(IX.fmtD(t, 'DD MMM YYYY'))}</div><h1 style="margin-top:4px">Business Overview</h1></div>
+    <div class="row"><div class="seg" id="perSeg">${Object.entries(PERIODS).map(([k, [l]]) => `<button data-per="${k}" class="${k === per ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <button class="btn primary" data-act="new-invoice"><svg class="i"><use href="#i-plus"/></svg><span>New Invoice</span></button></div>
   </div>
-
-  <div class="grid g4" style="margin-top:16px">
-    ${[['Revenue This Month', revM, 'chart', '', IX.spark(revS)], ['Outstanding', outstanding, 'wallet', 'blue', IX.spark(colS, '#2f7cf6')], ['Overdue', overdue, 'bell', 'coral', `<div class="chg">${overdueDocs.length} Invoice${overdueDocs.length === 1 ? '' : 's'} Past Due</div>`], ['Net Profit This Month', profitM, 'cash', 'amber', `<div class="chg">After Cost Of Goods And ${esc(IX.short(expM))} Expenses</div>`]].map(([l, n, ic, cls, extra]) =>
-      `<div class="card kpi tilt ${cls}"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-${ic}"/></svg></span>${l}</div><div class="val money" data-count="${n}">${esc(IX.money(n))}</div>${extra}</div>`).join('')}
+  ${setupLeft && !s.hideSetup ? `<div class="welcome"><div><h2>${fresh ? 'Welcome To INVOXA — Let’s Set Up Your Desk' : 'Finish Setting Up Your Desk'}</h2><p>Everything Works Offline And Is Saved On This Device. Complete These Steps To Send Your First Invoice.</p>
+    <div class="steps">${setup.map(([l, done, r]) => `<a class="step ${done ? 'done' : ''}" href="#${r}"><i></i>${l}</a>`).join('')}</div></div>
+    <div class="row">${fresh ? '<button class="btn" data-sample><span>Load Sample Data</span></button>' : ''}<button class="btn ghost sm" data-hidesetup>Hide</button></div></div>` : ''}
+  <div class="quick">
+    ${[['new-invoice', 'New Invoice', 'Bill A Customer', 'doc', ''], ['pos', 'Quick POS', 'Counter Sale', 'scan', 'blue'], ['new-quote', 'Quotation', 'Send A Price Quote', 'receipt', 'violet'], ['new-customer', 'Customer', 'Add A Contact', 'users', 'amber'], ['new-product', 'Product', 'Add To Stock', 'box', ''], ['new-expense', 'Expense', 'Record Spending', 'wallet', 'coral']]
+      .map(([a, l, sub, ic, c]) => `<button class="qa ${c}" data-q="${a}"><span class="qi"><svg class="i"><use href="#i-${ic}"/></svg></span><span>${l}<small>${sub}</small></span></button>`).join('')}
   </div>
-
-  <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);margin-top:16px" id="dg1">
-    <div class="card"><div class="card-h"><h3>Revenue, Collections And Spending · Last 12 Months</h3><div class="legend"><span><i style="background:#00a862"></i>Revenue</span><span><i style="background:#2f7cf6"></i>Collected</span><span><i style="background:#ff5a3c"></i>Spending</span></div></div><div class="fig" id="c1" style="min-height:290px"></div></div>
-    <div class="card"><div class="card-h"><h3>Invoice Status</h3></div><div class="fig" id="c2" style="min-height:200px"></div>
-      <div class="legend" style="justify-content:center;margin-top:8px">${[['Paid', '#00a862', st.paid], ['Unpaid', '#2f7cf6', st.sent], ['Partial', '#f2a900', st.partial], ['Overdue', '#ff5a3c', st.overdue]].map(([n, c, val]) => `<span><i style="background:${c}"></i>${n} · ${esc(IX.short(val))}</span>`).join('')}</div></div>
+  <div class="grid g4">
+    ${kpis.map(([l, n, ic, cls, sub, sp]) => `<div class="card kpi ${cls}"><div class="lbl"><span class="dot"><svg class="i"><use href="#i-${ic}"/></svg></span>${l} <span class="dim" style="margin-left:auto;font-size:11.5px">${l === 'Outstanding' ? 'All Time' : plabel}</span></div><div class="val money">${esc(IX.money(n))}</div><div class="chg">${sub}</div>${sp}</div>`).join('')}
   </div>
-
-  <div class="grid g3" style="margin-top:16px">
-    <div class="card"><div class="card-h"><h3>Top Customers</h3><a href="#customers" style="font-size:13px">View All</a></div>${topC.length ? topC.map(([n, val]) => `<div class="hbar"><span>${esc(n)}</span><b class="money">${esc(IX.money(val))}</b><div class="t"><i style="width:${topC[0][1] ? val / topC[0][1] * 100 : 0}%"></i></div></div>`).join('') : '<p class="dim">No Sales Yet.</p>'}</div>
-    <div class="card"><div class="card-h"><h3>Best Sellers</h3><a href="#reports" style="font-size:13px">Reports</a></div>${topP.length ? topP.map(([n, val]) => `<div class="hbar"><span>${esc(n)}</span><b class="money">${esc(IX.money(val))}</b><div class="t"><i style="width:${topP[0][1] ? val / topP[0][1] * 100 : 0}%;background:linear-gradient(90deg,#2f7cf6,#7ab3ff)"></i></div></div>`).join('') : '<p class="dim">No Sales Yet.</p>'}</div>
-    <div class="card"><div class="card-h"><h3>Needs Attention</h3><span class="tag">${alerts.length}</span></div><div style="display:grid;gap:8px;max-height:300px;overflow:auto">${alerts.length ? alerts.slice(0, 8).map(alertRow).join('') : '<div class="empty" style="padding:20px"><h3 style="font-size:16px">All Clear</h3><p style="margin:0">No Overdue Invoices Or Stock Alerts.</p></div>'}</div></div>
+  <div class="dash-main">
+    <div class="card"><div class="card-h"><div><h3>Sales & Spending</h3><p>Last 12 Months · ${esc(sym)}</p></div><div class="legend"><span><i style="background:#0a9d61"></i>Sales</span><span><i style="background:#2d6cdf"></i>Collected</span><span><i style="background:#e5482f"></i>Spending</span></div></div><div class="fig" id="c1" style="min-height:280px"></div></div>
+    <div class="card"><div class="card-h"><div><h3>Money Snapshot</h3><p>Where Your Sales Stand</p></div></div>
+      <div class="fig" id="c2" style="min-height:170px"></div>
+      <div class="cash" style="margin-top:14px">
+        ${[['Paid', st.paid, '#0a9d61', 'var(--mist)', 'check'], ['Unpaid', st.sent, '#2d6cdf', 'var(--blue-s)', 'clock'], ['Part Paid', st.partial, '#d48a00', 'var(--amber-s)', 'wallet'], ['Overdue', st.overdue, '#e5482f', 'var(--coral-s)', 'alert']]
+          .map(([l, val, c, bg, ic]) => `<div class="cash-row"><span class="ic" style="background:${bg};color:${c}"><svg class="i"><use href="#i-${ic}"/></svg></span><div class="grow"><small>${l}</small><b>${esc(IX.money(val))}</b></div></div>`).join('')}
+      </div></div>
   </div>
-
-  <div class="card" style="margin-top:16px"><div class="card-h"><h3>Recent Activity</h3><a href="#invoices" style="font-size:13px">All Invoices</a></div>
-    ${recent.length ? `<div class="tbl-wrap" style="border:0"><table class="tbl stack"><thead><tr><th>Document</th><th>Party</th><th>Date</th><th>Status</th><th class="r">Amount</th></tr></thead><tbody>${recent.map(d => `<tr class="click" data-doc="${d.id}"><td><b>${esc(d.number)}</b> <span class="tag">${esc(T[d.type].label)}</span></td><td>${esc(IX.party(d).name || '—')}</td><td>${esc(IX.fmtD(d.date, 'DD MMM YYYY'))}</td><td>${IX.pill(IX.status(d))}</td><td class="r money">${esc(IX.money(IX.calc(d).total))}</td></tr>`).join('')}</tbody></table></div>`
-      : IX.empty('Your Desk Is Ready', 'Create An Invoice, Add A Product Or Load Sample Data From Settings To Explore.', '<button class="btn primary" data-act="new-invoice">Create First Invoice</button>')}</div>`;
-  if (innerWidth < 1000) $('#dg1', v).style.gridTemplateColumns = 'minmax(0,1fr)';
-  IX.lineChart($('#c1', v), months.map(m => m[1]), [{ name: 'Revenue', color: '#00a862', values: revS, area: true }, { name: 'Collected', color: '#2f7cf6', values: colS }, { name: 'Spending', color: '#ff5a3c', values: expS, dash: true, w: 2 }]);
-  IX.donut($('#c2', v), [{ name: 'Paid', value: st.paid, color: '#00a862' }, { name: 'Unpaid', value: st.sent, color: '#2f7cf6' }, { name: 'Partial', value: st.partial, color: '#f2a900' }, { name: 'Overdue', value: st.overdue, color: '#ff5a3c' }],
-    [String(sd.filter(d => d.type !== 'credit').length), 'Sales Documents']);
-  v.addEventListener('click', e => { const r = e.target.closest('[data-doc]'); if (r) IX.viewDoc(r.dataset.doc); const p = e.target.closest('[data-prod]'); if (p) IX.editProduct(p.dataset.prod); });
-  setTimeout(() => { const h = $('#h3d', v); if (h && h.isConnected && !IX.fx3d.start(h)) h.innerHTML += `<svg viewBox="0 0 120 120" style="width:70%;max-width:220px;display:block;margin:20px auto;filter:drop-shadow(0 20px 40px rgba(0,0,0,.5));animation:float 5s ease-in-out infinite"><use href="#ix-mark"/></svg>`; }, 30);
+  <div class="dash-2">
+    <div class="card"><div class="card-h"><div><h3>Recent Sales</h3><p>Latest Invoices And Receipts</p></div><a href="#invoices" class="btn ghost sm"><span>View All</span><svg class="i"><use href="#i-arrow"/></svg></a></div>
+      ${lst(recent.map(d => { const c = IX.calc(d); const p = IX.party(d); const stt = IX.status(d); return `<div class="li" data-doc="${d.id}"><span class="li-av" style="${avs(p.name)}">${ini(p.name)}</span><div class="li-t"><b>${esc(p.name || 'Walk-In Customer')}</b><small>${esc(d.number)} · ${esc(IX.fmtD(d.date))}</small></div><div class="li-r"><b>${esc(IX.money(c.total))}</b><span class="pill ${stt}">${esc(IX.statusLabel(stt))}</span></div></div>`; }), 'No Sales Yet — Your Invoices Will Show Here.')}</div>
+    <div class="card"><div class="card-h"><div><h3>Needs Attention</h3><p>Overdue, Low Stock And Expiry</p></div>${alerts.length ? `<span class="pill overdue">${alerts.length}</span>` : ''}</div>
+      ${alerts.length ? `<div style="display:grid;gap:8px;max-height:330px;overflow:auto">${alerts.slice(0, 6).map(alertRow).join('')}</div>${alerts.length > 6 ? `<button class="btn sm" style="margin-top:10px;width:100%" data-allalerts><span>See All ${alerts.length}</span></button>` : ''}` : `<div class="empty" style="padding:22px 10px"><h3 style="font-size:15px">All Clear</h3><p style="margin:0;font-size:13px">Nothing Overdue Or Running Low.</p></div>`}</div>
+    <div class="card"><div class="card-h"><div><h3>Top Performers</h3><p>${plabel}</p></div><div class="seg" id="topSeg"><button class="on" data-top="c">Customers</button><button data-top="p">Products</button></div></div>
+      <div id="topC">${lst(topC.map(([n, val]) => `<div class="hbar"><span>${esc(n)}</span><b class="money">${esc(IX.money(val))}</b><div class="t"><i style="width:${topC[0][1] > 0 ? Math.max(2, val / topC[0][1] * 100) : 0}%"></i></div></div>`), 'No Customer Sales In This Period.')}</div>
+      <div id="topP" hidden>${lst(topP.map(([n, val]) => `<div class="hbar"><span>${esc(n)}</span><b class="money">${esc(IX.money(val))}</b><div class="t"><i style="width:${topP[0][1] > 0 ? Math.max(2, val / topP[0][1] * 100) : 0}%;background:#6a55f0"></i></div></div>`), 'No Product Sales In This Period.')}</div></div>
+  </div>`;
+  IX.lineChart($('#c1', v), months.map(m => m[1]), [{ name: 'Sales', color: '#0a9d61', values: revS, area: true }, { name: 'Collected', color: '#2d6cdf', values: colS, w: 2 }, { name: 'Spending', color: '#e5482f', values: expS, dash: true, w: 2 }]);
+  IX.donut($('#c2', v), [{ name: 'Paid', value: st.paid, color: '#0a9d61' }, { name: 'Unpaid', value: st.sent, color: '#2d6cdf' }, { name: 'Part Paid', value: st.partial, color: '#d48a00' }, { name: 'Overdue', value: st.overdue, color: '#e5482f' }],
+    [IX.short(st.paid + st.sent + st.partial + st.overdue), 'Total Billed']);
+  v.addEventListener('click', e => {
+    const r = e.target.closest('[data-doc]'); if (r) return IX.viewDoc(r.dataset.doc);
+    const p = e.target.closest('[data-prod]'); if (p) return IX.editProduct(p.dataset.prod);
+    const q = e.target.closest('[data-q]'); if (q) { const k = q.dataset.q; return k === 'new-invoice' ? IX.newDoc('invoice') : k === 'new-quote' ? IX.newDoc('quote') : k === 'pos' ? IX.go('pos') : k === 'new-customer' ? IX.editParty('customers') : k === 'new-product' ? IX.editProduct() : IX.editExpense(); }
+    const pb = e.target.closest('[data-per]'); if (pb) { IX.saveSettings({ dashPeriod: pb.dataset.per }); return IX.render(); }
+    const tb = e.target.closest('[data-top]'); if (tb) { $$('#topSeg button', v).forEach(b => b.classList.toggle('on', b === tb)); $('#topC', v).hidden = tb.dataset.top !== 'c'; $('#topP', v).hidden = tb.dataset.top !== 'p'; return; }
+    if (e.target.closest('[data-sample]')) { IX.loadSample(); return IX.render(); }
+    if (e.target.closest('[data-hidesetup]')) { IX.saveSettings({ hideSetup: true }); return IX.render(); }
+    if (e.target.closest('[data-allalerts]')) return IX.alertsPanel();
+  });
   IX.onData = () => IX.render();
 });
 function alertRow(a) {
-  if (a.kind === 'overdue' || a.kind === 'billdue') { const c = IX.calc(a.doc); return `<div class="alert-it click" data-doc="${a.doc.id}" style="cursor:pointer"><span class="ic" style="background:rgba(255,90,60,.12);color:var(--coral)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.doc.number)}</b> ${a.kind === 'billdue' ? 'Bill To Pay' : 'Overdue'} ${a.days} Day${a.days === 1 ? '' : 's'}<div class="dim" style="font-size:12px">${esc(IX.party(a.doc).name || '')} · ${esc(IX.money(c.due))}</div></div></div>`; }
-  if (a.kind === 'stock') return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:rgba(242,169,0,.14);color:var(--amber)"><svg class="i" style="width:16px"><use href="#i-box"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.q <= 0 ? 'Out Of Stock' : 'Only ' + IX.fmtN(a.q, 0) + ' Left'} · Reorder Soon</div></div></div>`;
-  return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:rgba(122,92,255,.12);color:var(--violet)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.days < 0 ? 'Expired ' + (-a.days) + ' Days Ago' : 'Expires In ' + a.days + ' Days'}</div></div></div>`;
+  if (a.kind === 'overdue' || a.kind === 'billdue') { const c = IX.calc(a.doc); return `<div class="alert-it click" data-doc="${a.doc.id}" style="cursor:pointer"><span class="ic" style="background:var(--coral-s);color:var(--coral)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.doc.number)}</b> ${a.kind === 'billdue' ? 'Bill To Pay' : 'Overdue'} ${a.days} Day${a.days === 1 ? '' : 's'}<div class="dim" style="font-size:12px">${esc(IX.party(a.doc).name || '')} · ${esc(IX.money(c.due))}</div></div></div>`; }
+  if (a.kind === 'stock') return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:var(--amber-s);color:var(--amber)"><svg class="i" style="width:16px"><use href="#i-box"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.q <= 0 ? 'Out Of Stock' : 'Only ' + IX.fmtN(a.q, 0) + ' Left'} · Reorder Soon</div></div></div>`;
+  return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:var(--violet-s);color:var(--violet)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.days < 0 ? 'Expired ' + (-a.days) + ' Days Ago' : 'Expires In ' + a.days + ' Days'}</div></div></div>`;
 }
 IX.alertsPanel = () => {
   const al = IX.alerts();

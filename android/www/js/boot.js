@@ -4,10 +4,14 @@ const IX = window.IX; const { $, esc } = IX;
 
 IX.setSync = (st) => {
   const el = $('#sync'); if (!el) return;
-  const cl = IX.Store.cloud || !!(IX.Account && IX.Account.enabled && IX.Account.license); el.classList.toggle('cloud', cl); el.classList.toggle('busy', st === 'busy');
-  el.querySelector('b').textContent = cl ? (st === 'busy' ? 'Syncing…' : 'Synced To Cloud') : (window.native ? 'Saved On This PC' : 'Saved On This Device');
-  el.title = IX.Account?.enabled ? 'Your Data Is Saved On This Device And Synced To Your INVOXA Cloud Account' : IX.Store.cloud ? 'Your Data Is Saved Privately To Your Claude Account And This Device' : 'Your Data Is Saved In This Browser';
+  const acct = !!(IX.Account && IX.Account.enabled && IX.Account.license);
+  const online = acct && st !== 'local' && navigator.onLine;
+  const cl = IX.Store.cloud || online;
+  el.classList.toggle('cloud', cl); el.classList.toggle('busy', st === 'busy'); el.classList.toggle('offline', acct && !online);
+  el.querySelector('b').textContent = cl ? (st === 'busy' ? 'Syncing…' : 'Synced To Cloud') : acct ? 'Offline · Saved On This PC' : (window.native ? 'Saved On This PC' : 'Saved On This Device');
+  el.title = acct ? (online ? 'Everything Is Saved On This Device And Backed Up To Your INVOXA Account' : 'Working Offline — Everything Is Saved On This Device And Will Sync When The Internet Is Back') : IX.Store.cloud ? 'Your Data Is Saved Privately To Your Claude Account And This Device' : 'Your Data Is Saved In This Browser';
 };
+addEventListener('offline', () => IX.setSync && IX.setSync('local'));
 IX.paintMe = () => { const s = IX.S.settings; const a = $('#meAvatar'); a.innerHTML = s.company.logo ? `<img src="${s.company.logo}" alt="">` : esc((s.company.name || 'N').trim().slice(0, 1).toUpperCase()); a.title = s.company.name; };
 IX.paintSound = () => $('#soundBtn').classList.toggle('off', !IX.S.settings.sound);
 
@@ -51,6 +55,7 @@ async function desktopSetup() {
 }
 
 /* first run */
+IX.onboard = onboard;
 function onboard() {
   const s = IX.S.settings;
   const m = IX.modal({ title: 'Welcome To INVOXA', size: 'wide', body: `<div class="grid" style="grid-template-columns:140px minmax(0,1fr);gap:18px;align-items:center" id="obg">
@@ -66,7 +71,7 @@ function onboard() {
       IX.saveSettings({ company: { name: name || s.company.name, phone: m.querySelector('#obp').value.trim(), city: m.querySelector('#obcity').value.trim() }, currency: cur[0], symbol: cur[2], onboarded: true });
       if (m.querySelector('#obs').checked) IX.loadSample(); }
     else IX.saveSettings({ onboarded: true });
-    m.close(); IX.paintMe(); IX.render(); IX.confetti(); IX.sfx('ok');
+    m.close(); IX.paintMe(); IX.render();
   };
   m.querySelector('[data-go]').onclick = () => finish(true);
   m.querySelector('[data-skip]').onclick = () => finish(false);
@@ -74,8 +79,7 @@ function onboard() {
 
 function automation() {
   const r = IX.runRecurring(); const e = IX.runRepeatExpenses();
-  if (r) IX.toast(`${r} Recurring Invoice${r > 1 ? 's' : ''} Created Automatically`);
-  if (e) IX.toast(`${e} Repeating Expense${e > 1 ? 's' : ''} Added`);
+  if (r || e) IX.toast([r && `${r} Recurring Invoice${r > 1 ? 's' : ''} Created`, e && `${e} Repeating Expense${e > 1 ? 's' : ''} Added`].filter(Boolean).join(' · '));
   if (r || e) IX.Store.emit('all');
 }
 
@@ -89,7 +93,10 @@ function wire() {
   $('#searchBtn').onclick = () => IX.palette();
   $('#bellBtn').onclick = () => IX.alertsPanel();
   $('#soundBtn').onclick = () => { IX.saveSettings({ sound: !IX.S.settings.sound }); IX.paintSound(); IX.sfx('pop'); };
-  $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
+  IX.closeSide = () => { $('#side').classList.remove('open'); $('#sideScrim').classList.remove('on'); };
+  const openSide = () => { $('#side').classList.add('open'); $('#sideScrim').classList.add('on'); };
+  $('#menuBtn').onclick = () => $('#side').classList.contains('open') ? IX.closeSide() : openSide();
+  $('#tabMore').onclick = openSide; $('#sideScrim').onclick = IX.closeSide;
   $('#meBox').onclick = () => { location.hash = 'settings'; IX.openSettingsTab('company'); };
   document.addEventListener('keydown', e => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
@@ -104,35 +111,36 @@ function wire() {
 /* boot */
 (async function boot() {
   const t0 = performance.now();
-  IX.Store.loadLocal();
+  IX.Store.loadLocal(); IX.bump();
+  if (!IX.S.settings.ui12) { IX.S.settings.sound = false; IX.S.settings.ui12 = true; }
+  try { const b = window.INVOXA_BUILD; $('#verTxt').textContent = 'INVOXA Invoice Studio' + (b && b.version ? ' v' + b.version : ''); } catch (e) {}
   IX.injectPaperCSS(); IX.buildNav(); wire(); IX.paintMe(); IX.paintSound(); IX.setSync('local');
   const hadLocal = IX.hasLocalData() || IX.S.settings.onboarded;
   // first paint quickly from local data
   IX.render();
-  const minSplash = new Promise(r => setTimeout(r, 1500));
+  const minSplash = new Promise(r => setTimeout(r, 120));
   // cloud sync (private per-user)
   let cloud = false;
   if (IX.Account && IX.Account.enabled) {
     await minSplash;
-    const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 700);
+    const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400);
     const g = await IX.Account.gate();
     // a different business signed in on this system: start from a clean local copy
     let prev = ''; try { prev = localStorage.getItem('invoxa.orgLocal') || ''; } catch (e) {}
     if (prev && prev !== g.org) IX.resetLocalData && IX.resetLocalData();
     try { localStorage.setItem('invoxa.orgLocal', g.org); } catch (e) {}
-    IX.Account.Sync.start(); IX.Account.paint(); IX.setSync('cloud');
+    IX.Account.Sync.start(); IX.Account.paint(); IX.setSync(navigator.onLine ? 'cloud' : 'local');
     cloud = { hasRemote: true };
   } else {
     cloud = await Promise.race([IX.Store.connect(), new Promise(r => setTimeout(() => r(false), 9000))]);
     IX.setSync('cloud');
     await minSplash;
-    const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 700);
+    const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400);
   }
   if (IX.S.settings.pinHash) await IX.lock();
   IX.paintMe(); IX.paintSound();
   automation();
   IX.render();
-  if (!IX.S.settings.onboarded && !hadLocal && (!(cloud && cloud.hasRemote) || IX.Account?.enabled)) setTimeout(() => { if (!IX.S.settings.onboarded && !IX.hasLocalData()) onboard(); }, IX.Account?.enabled ? 2500 : 350);
   desktopSetup();
   if (IX.Store.pending.size) IX.Store.flush();
   console.info('INVOXA ready in', Math.round(performance.now() - t0), 'ms');

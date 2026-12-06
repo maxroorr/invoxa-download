@@ -101,6 +101,7 @@ IX.editDoc = id => { const d = IX.get('docs', id); if (d) openEditor(IX.clone(d)
 IX.duplicate = (d, asType) => { const c = IX.clone(d); delete c.id; delete c.createdAt; c.type = asType || d.type; c.number = IX.nextNumber(c.type); c.date = IX.today(); c.due = c.due ? IX.addDays(IX.today(), c.termsDays ?? IX.S.settings.termsDays) : ''; c.payments = []; c.status = 'sent'; c.converted = false; c.void = false; c.recurring = null; c.sourceId = d.id; openEditor(c, true); };
 
 function openEditor(doc, isNew) {
+  IX.liveDoc(doc);
   const s = IX.S.settings; let dirty = false;
   const t = () => T[doc.type];
   const typeOpts = Object.entries(T).map(([k, v]) => `<option value="${k}" ${k === doc.type ? 'selected' : ''}>${v.label}</option>`).join('');
@@ -492,8 +493,8 @@ IX.route('pos', v => {
   v.innerHTML = `<div class="page-h"><div><h1>Quick POS</h1><p>Tap Or Scan Items, Take Cash, Thermal Receipt Prints Automatically.</p></div><div class="row"><span class="tag">${IX.thermalWidthMM()}mm Paper</span><a class="btn sm" href="#settings" id="posSet">Thermal Settings</a></div></div>
   <div class="grid" style="grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);align-items:start" id="posG">
     <div><div class="row" style="margin-bottom:12px"><div class="search-in grow"><svg class="i"><use href="#i-scan"/></svg><input class="in" id="pq" placeholder="Scan Barcode Or Search Product…" autofocus></div></div>
-      <div class="seg" id="pcat" style="margin-bottom:12px"></div><div class="pgrid" id="pgrid"></div></div>
-    <div class="card" style="position:sticky;top:84px"><div class="card-h"><h3>Current Sale</h3><button class="btn sm ghost" id="pclr">Clear</button></div>
+      <div class="chips" id="pcat" style="margin-bottom:12px"></div><div class="pgrid" id="pgrid"></div></div>
+    <div class="card" style="position:sticky;top:76px"><div class="card-h"><h3>Current Sale</h3><button class="btn sm ghost" id="pclr">Clear</button></div>
       <div class="f" style="margin-bottom:10px"><input class="in sm" id="pcust" placeholder="Customer (Optional — Walk-In)"></div>
       <div id="pcart" style="display:grid;gap:8px;max-height:40vh;overflow:auto"></div>
       <div class="sum-box" id="psum" style="margin-top:12px"></div>
@@ -504,11 +505,11 @@ IX.route('pos', v => {
     </div></div>`;
   if (innerWidth < 900) v.querySelector('#posG').style.gridTemplateColumns = 'minmax(0,1fr)';
   const sm = IX.stockMap();
-  const cats = ['All', ...new Set(IX.S.products.map(p => p.category || 'General'))];
-  v.querySelector('#pcat').innerHTML = cats.map(c => `<button data-c="${esc(c)}" class="${c === cat ? 'on' : ''}">${esc(c)}</button>`).join('');
-  v.querySelector('#pcat').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; cat = b.dataset.c; $$('#pcat button', v).forEach(x => x.classList.toggle('on', x === b)); grid(); };
+  const pcnt = {}; for (const p of IX.S.products) { const c = p.category || 'General'; pcnt[c] = (pcnt[c] || 0) + 1; }
+  v.querySelector('#pcat').innerHTML = IX.catChips('products', cat, pcnt);
+  v.querySelector('#pcat').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; $$('#pcat .chip', v).forEach(x => x.classList.toggle('on', x === b)); grid(); };
   const grid = () => { const list = IX.S.products.filter(p => (cat === 'All' || (p.category || 'General') === cat) && (!q || (p.name + ' ' + (p.sku || '') + ' ' + (p.barcode || '')).toLowerCase().includes(q)));
-    v.querySelector('#pgrid').innerHTML = list.map(p => { const st = sm.get(p.id) || 0; return `<div class="card pcard tilt" data-p="${p.id}"><div class="ph" style="height:90px">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ini">${esc(p.name.slice(0, 2).toUpperCase())}</span>`}${p.service ? '' : `<span class="stock pill ${st <= (p.low ?? s.lowStock) ? 'overdue' : 'paid'}">${IX.fmtN(st, 0)}</span>`}</div><div class="pb"><b style="font-size:14px">${esc(p.name)}</b><div class="money" style="color:var(--g2);font-weight:600">${esc(IX.money(p.price))}</div></div></div>`; }).join('') || IX.empty('No Products', 'Add Products In Products & Stock To Sell Them Here.', '<a class="btn primary" href="#products">Add Products</a>');
+    v.querySelector('#pgrid').innerHTML = list.map(p => { const st = sm.get(p.id) || 0; return `<div class="card pcard tilt" data-p="${p.id}"><div class="ph" style="height:84px">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ini" style="--pc:${IX.catColor(p.category || 'General')}">${esc(p.name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '#')}</span>`}${p.service ? '' : `<span class="stock pill ${st <= (p.low ?? s.lowStock) ? 'overdue' : 'paid'}">${IX.fmtN(st, 0)}</span>`}</div><div class="pb"><b style="font-size:14px">${esc(p.name)}</b><div class="money" style="color:var(--g2);font-weight:600">${esc(IX.money(p.price))}</div></div></div>`; }).join('') || IX.empty('No Products', 'Add Products In Products & Stock To Sell Them Here.', '<a class="btn primary" href="#products">Add Products</a>');
     IX.tilt(v.querySelector('#pgrid')); };
   const add = (p) => { const ex = cart.find(i => i.pid === p.id); if (ex) ex.qty++; else cart.push({ id: IX.uid('l'), pid: p.id, name: p.name, unit: p.unit || 'Pcs', price: num(p.price), cost: num(p.cost), qty: 1, disc: 0, discType: 'pct', tax: p.tax || s.defaultTax, sku: p.sku || '' }); drawCart(); IX.sfx('tap'); };
   const docOf = () => ({ type: 'receipt', items: cart, discount: 0, discType: 'pct', shipping: 0, fees: [], payments: [], partyId: cust ? cust.id : '', date: IX.today(), number: IX.nextNumber('receipt'), tendered: num(v.querySelector('#pt').value) });

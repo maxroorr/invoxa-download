@@ -70,7 +70,7 @@ function defaultSettings() {
     lowStock: 5, expiryWarnDays: 30, allowNegativeStock: true,
     auto: { overdueReminders: true, recurring: true, stock: true, lastPrice: true, printAfterSave: false, markSentOnPrint: true, receiptAutoPaid: true, roundTotal: false },
     printers: { a4: '', thermal: '', silentThermal: true, silentA4: false },
-    sound: true, pinHash: '', sample: false, onboarded: false
+    sound: false, pinHash: '', sample: false, onboarded: false
   };
 }
 IX.defaultSettings = defaultSettings;
@@ -157,7 +157,7 @@ const Store = IX.Store = {
         for (const [id, l] of loc) { const r = remote[k].get(id); if (!r || (l.updatedAt || 0) > (r.updatedAt || 0)) this.queue(k, l); }
         IX.S[k] = [...loc.values()];
       }
-      this.saveLocal();
+      IX.bump(); this.saveLocal();
       return { hasRemote };
     } catch (e) {
       console.warn('cloud connect failed', e);
@@ -168,7 +168,15 @@ const Store = IX.Store = {
 };
 function hasLocalData() { return KINDS.some(k => IX.S[k].length); }
 IX.hasLocalData = hasLocalData;
-IX.resetLocalData = () => { for (const k of KINDS) IX.S[k] = []; IX.S.settings = defaultSettings(); Store.saveLocal(); };
+const _libs = {};
+IX.need = (...names) => Promise.all(names.map(n => _libs[n] || (_libs[n] = new Promise((res, rej) => {
+  const ok = { three: () => window.THREE, h2c: () => window.html2canvas, pdf: () => window.jspdf }[n];
+  if (ok && ok()) return res();
+  const sc = document.createElement('script'); sc.src = (window.IX_LIBS || {})[n]; sc.async = true;
+  sc.onload = () => res(); sc.onerror = () => { delete _libs[n]; rej(new Error('Could Not Load ' + n)); };
+  document.head.appendChild(sc);
+}))));
+IX.resetLocalData = () => { IX.bump(); for (const k of KINDS) IX.S[k] = []; IX.S.settings = defaultSettings(); Store.saveLocal(); };
 function deepMerge(a, b) {
   if (Array.isArray(b)) return b.slice();
   if (b && typeof b === 'object') { const o = { ...a }; for (const k of Object.keys(b)) o[k] = (a && typeof a[k] === 'object' && !Array.isArray(a[k]) && a[k]) ? deepMerge(a[k], b[k]) : b[k]; return o; }
@@ -176,9 +184,14 @@ function deepMerge(a, b) {
 }
 IX.deepMerge = deepMerge;
 
+/* data version: every change bumps it, so heavy maths can be cached between changes */
+IX.ver = 1; IX.bump = () => { IX.ver++; };
+const _idx = {};
+IX.index = kind => { const c = _idx[kind]; if (c && c.v === IX.ver && c.n === IX.S[kind].length) return c.m; const m = new Map(IX.S[kind].map(x => [x.id, x])); _idx[kind] = { v: IX.ver, n: IX.S[kind].length, m }; return m; };
+IX.memo = (key, fn) => { const c = _idx['@' + key]; if (c && c.v === IX.ver) return c.m; const m = fn(); _idx['@' + key] = { v: IX.ver, m }; return m; };
 /* CRUD */
 IX.save = (kind, obj, quiet) => {
-  obj.updatedAt = Date.now();
+  obj.updatedAt = Date.now(); IX.bump();
   if (kind === 'settings') { IX.S.settings = obj; Store.queue('settings', { ...obj, id: 'main' }); }
   else {
     if (!obj.id) obj.id = uid(kind[0]);
@@ -194,11 +207,11 @@ IX.save = (kind, obj, quiet) => {
 IX.remove = (kind, id) => {
   const arr = IX.S[kind]; const i = arr.findIndex(x => x.id === id);
   if (i < 0) return;
-  const [o] = arr.splice(i, 1);
+  const [o] = arr.splice(i, 1); IX.bump();
   Store.queue(kind, o, true); Store.saveLocal(); Store.emit(kind);
 };
 IX.saveSettings = (patch) => { const s = deepMerge(IX.S.settings, patch || {}); IX.save('settings', s); };
-IX.get = (kind, id) => IX.S[kind].find(x => x.id === id);
+IX.get = (kind, id) => id ? IX.index(kind).get(id) : undefined;
 
 /* ---------- money & numbers ---------- */
 IX.cur = () => IX.S.settings;
@@ -242,7 +255,14 @@ IX.words = (v) => {
 
 /* ---------- document maths ---------- */
 IX.taxRate = id => { const t = IX.S.settings.taxes.find(x => x.id === id); return t ? num(t.rate) : num(id); };
+const _calc = new WeakMap(); const _live = new WeakSet();
+IX.liveDoc = d => { _live.add(d); return d; };
 IX.calc = (doc) => {
+  if (!_live.has(doc)) { const c = _calc.get(doc); if (c && c.v === IX.ver && c.u === doc.updatedAt && c.n === (doc.items || []).length && c.p === (doc.payments || []).length) return c.r;
+    const r = calcRaw(doc); _calc.set(doc, { v: IX.ver, u: doc.updatedAt, n: (doc.items || []).length, p: (doc.payments || []).length, r }); return r; }
+  return calcRaw(doc);
+};
+function calcRaw(doc) {
   const s = IX.S.settings; const incl = doc.taxInclusive ?? s.taxInclusive;
   let gross = 0, lineDisc = 0, lines = [];
   for (const it of doc.items || []) {
@@ -273,7 +293,7 @@ IX.calc = (doc) => {
   const paid = (doc.payments || []).reduce((a, p) => a + num(p.amount), 0);
   const cost = (doc.items || []).reduce((a, it) => { const p = it.pid && IX.get('products', it.pid); return a + num(it.qty) * num(it.cost ?? (p ? p.cost : 0)); }, 0);
   return { gross, lineDisc, docDisc, discount: lineDisc + docDisc, subtotal, taxable, tax, taxBy, fees, feeRows, ship, roundOff, total, paid, due: round(total - paid, 4), lines, cost, profit: (incl ? taxable : subtotal) - cost };
-};
+}
 
 IX.status = (doc) => {
   const t = DOC_TYPES[doc.type] || {}; const c = IX.calc(doc);
@@ -305,14 +325,15 @@ IX.nextNumber = (type, peek = true) => {
 };
 
 /* stock (computed from documents, never drifts) */
-IX.stockMap = () => {
+IX.stockMap = () => IX.memo('stock', stockRaw);
+function stockRaw() {
   const m = new Map(IX.S.products.map(p => [p.id, num(p.opening)]));
   for (const d of IX.S.docs) {
     const t = DOC_TYPES[d.type]; if (!t || !t.stock || d.void || d.status === 'draft') continue;
     for (const it of d.items || []) if (it.pid && m.has(it.pid)) m.set(it.pid, m.get(it.pid) + t.stock * num(it.qty));
   }
   return m;
-};
+}
 IX.party = (doc) => (DOC_TYPES[doc.type]?.sale ? IX.get('customers', doc.partyId) : IX.get('suppliers', doc.partyId)) || doc.partySnap || { name: 'Walk-In Customer' };
 
 /* ---------- sound fx (Web Audio, tiny synth) ---------- */

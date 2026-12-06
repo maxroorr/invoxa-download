@@ -31,20 +31,19 @@ function createWindow() {
   const st = readJSON(WIN_FILE, { width: 1400, height: 880, max: true });
   win = new BrowserWindow({
     width: st.width, height: st.height, x: st.x, y: st.y, minWidth: 980, minHeight: 640,
-    title: 'INVOXA Invoice Studio', backgroundColor: '#07130d', show: false,
+    title: 'INVOXA Invoice Studio', backgroundColor: '#f4f6f5', show: false,
     icon: path.join(__dirname, 'build', 'icon.ico'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#e8f5ed' : '#0b0b10', height: 66 },
+    titleBarOverlay: { color: '#00000000', symbolColor: '#4c5a54', height: 60 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, spellcheck: true }
   });
-  Menu.setApplicationMenu(null);
+  Menu.setApplicationMenu(null); nativeTheme.themeSource = 'light';
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   win.once('ready-to-show', () => { if (st.max) win.maximize(); win.show(); });
   const saveState = () => { if (!win || win.isDestroyed()) return; const b = win.getNormalBounds(); fs.writeFileSync(WIN_FILE, JSON.stringify({ ...b, max: win.isMaximized() })); };
   win.on('close', saveState);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^(https?|mailto):/.test(url)) shell.openExternal(url); } });
-  nativeTheme.on('updated', () => { try { win.setTitleBarOverlay({ symbolColor: nativeTheme.shouldUseDarkColors ? '#e8f5ed' : '#0b0b10' }); } catch (e) {} });
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -90,7 +89,7 @@ ipcMain.on('secure:set', (e, key, val) => {
 
 ipcMain.handle('app:admin', (e, u) => {
   const ok = /^https:\/\/(invoxa\.nexorallc\.co|invoxa\.nexorallc\.workers\.dev)\/admin\//.test(String(u)); if (!ok) return false;
-  const w = new BrowserWindow({ width: 1320, height: 860, minWidth: 900, minHeight: 600, title: 'INVOXA Admin', backgroundColor: '#06110c', autoHideMenuBar: true,
+  const w = new BrowserWindow({ width: 1320, height: 860, minWidth: 900, minHeight: 600, title: 'INVOXA Admin', backgroundColor: '#f4f6f5', autoHideMenuBar: true,
     icon: path.join(__dirname, 'build', 'icon.ico'), webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   w.loadURL(u); return true;

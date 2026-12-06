@@ -325,7 +325,7 @@ IX.printHTML = async (html, kind = 'a4') => {
 };
 
 IX.toPDF = async (html, filename, kind = 'a4') => {
-  if (!window.html2canvas || !window.jspdf) { IX.toast('PDF Engine Is Still Loading — Try Again In A Second.', 'err'); return false; }
+  try { await IX.need('h2c', 'pdf'); } catch (e) { IX.toast('PDF Engine Could Not Load — Check Your Connection.', 'err'); return false; }
   const el = IX.renderOff(html);
   await Promise.all([...el.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
   if (document.fonts && document.fonts.ready) await document.fonts.ready;

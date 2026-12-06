@@ -11,18 +11,20 @@ IX.partyStats = (kind, id) => {
   return { docs, billed, paid, due, last };
 };
 function partyList(v, kind) {
-  const isC = kind === 'customers'; let q = '';
+  const isC = kind === 'customers'; let q = '', grp = 'All';
   v.innerHTML = `<div class="page-h"><div><h1>${isC ? 'Customers' : 'Suppliers'}</h1><p>${isC ? 'Your Clients, Their Balances And Full History.' : 'Vendors You Buy From And What You Owe Them.'}</p></div>
-    <div class="row"><label class="btn"><svg class="i"><use href="#i-upload"/></svg>Import CSV<input type="file" accept=".csv,text/csv" hidden id="imp"></label><button class="btn" id="exp">Export CSV</button><button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New ${isC ? 'Customer' : 'Supplier'}</button></div></div>
-    <div class="row" style="margin-bottom:14px"><div class="search-in" style="width:min(380px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Name, Phone, Company…"></div></div><div id="lst"></div>`;
+    <div class="row"><label class="btn"><svg class="i"><use href="#i-upload"/></svg>Import CSV<input type="file" accept=".csv,text/csv" hidden id="imp"></label><button class="btn" id="exp">Export CSV</button>${isC ? '<button class="btn" id="gm"><svg class="i"><use href="#i-tag"/></svg><span>Groups</span></button>' : ''}<button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New ${isC ? 'Customer' : 'Supplier'}</button></div></div>
+    <div class="row" style="margin-bottom:14px"><div class="search-in" style="width:min(380px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Name, Phone, Company…"></div>${isC ? '<div class="chips grow" id="gch"></div>' : ''}</div><div id="lst"></div>`;
   const draw = () => {
-    const list = IX.S[kind].filter(c => !q || (c.name + ' ' + (c.company || '') + ' ' + (c.phone || '') + ' ' + (c.email || '')).toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    if (isC) { const cnt = {}; for (const c of IX.S.customers) if (c.group) cnt[c.group] = (cnt[c.group] || 0) + 1; $('#gch', v).innerHTML = IX.catList('customers').length ? IX.catChips('customers', grp) : ''; }
+    const list = IX.S[kind].filter(c => (grp === 'All' || c.group === grp)).filter(c => !q || (c.name + ' ' + (c.company || '') + ' ' + (c.phone || '') + ' ' + (c.email || '')).toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
     $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>City</th><th class="r">${isC ? 'Total Sales' : 'Total Purchases'}</th><th class="r">Balance</th><th>Last Activity</th></tr></thead><tbody>
-      ${list.map(c => { const st = IX.partyStats(kind, c.id); return `<tr class="click" data-id="${c.id}"><td><div class="row" style="flex-wrap:nowrap"><span class="avatar" style="width:34px;height:34px;font-size:13px;flex:none">${esc(c.name.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.name)}</b>${c.company ? `<br><span class="dim" style="font-size:12px">${esc(c.company)}</span>` : ''}</div></div></td><td>${esc(c.phone || '')}</td><td>${esc(c.email || '')}</td><td>${esc(c.city || '')}</td><td class="r money">${esc(IX.money(st.billed))}</td><td class="r money" style="color:${st.due > 0 ? 'var(--coral)' : 'inherit'}">${esc(IX.money(st.due))}</td><td>${st.last ? esc(IX.fmtD(st.last, 'DD MMM YYYY')) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`
+      ${list.map(c => { const st = IX.partyStats(kind, c.id); return `<tr class="click" data-id="${c.id}"><td><div class="row" style="flex-wrap:nowrap"><span class="avatar" style="width:34px;height:34px;font-size:13px;flex:none">${esc(c.name.slice(0, 2).toUpperCase())}</span><div><b>${esc(c.name)}</b>${c.group ? ` <span class="tag" style="background:${IX.catColor(c.group, 'customers')}1a;color:${IX.catColor(c.group, 'customers')}">${esc(c.group)}</span>` : ''}${c.company ? `<br><span class="dim" style="font-size:12px">${esc(c.company)}</span>` : ''}</div></div></td><td>${esc(c.phone || '')}</td><td>${esc(c.email || '')}</td><td>${esc(c.city || '')}</td><td class="r money">${esc(IX.money(st.billed))}</td><td class="r money" style="color:${st.due > 0 ? 'var(--coral)' : 'inherit'}">${esc(IX.money(st.due))}</td><td>${st.last ? esc(IX.fmtD(st.last, 'DD MMM YYYY')) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`
       : IX.empty(`No ${isC ? 'Customers' : 'Suppliers'} Yet`, isC ? 'Add A Customer Or Import Them From A CSV File.' : 'Add A Supplier To Record Purchase Bills.');
   };
-  $('#q', v).oninput = e => { q = e.target.value.toLowerCase(); draw(); };
+  let qt; $('#q', v).oninput = e => { clearTimeout(qt); qt = setTimeout(() => { q = e.target.value.toLowerCase(); draw(); }, 120); };
   $('#add', v).onclick = () => IX.editParty(kind);
+  if (isC) { $('#gm', v).onclick = () => IX.manageCategories('customers', draw); $('#gch', v).onclick = e => { const b = e.target.closest('[data-cat]'); if (b) { grp = b.dataset.cat; draw(); } }; }
   v.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) IX.viewParty(kind, tr.dataset.id); });
   $('#exp', v).onclick = () => IX.saveFile(`${kind}-${IX.today()}.csv`, IX.toCSV([['Name', 'Company', 'Phone', 'Email', 'Address', 'City', 'Country', 'Tax No', 'Payment Terms', 'Notes'], ...IX.S[kind].map(c => [c.name, c.company, c.phone, c.email, c.address, c.city, c.country, c.taxNo, c.terms, c.notes])]), 'text/csv');
   $('#imp', v).onchange = async e => { const f = e.target.files[0]; if (!f) return; const rows = IX.parseCSV(await f.text()); if (rows.length < 2) { IX.toast('The File Has No Rows.', 'err'); return; }
@@ -44,12 +46,15 @@ IX.editParty = (kind, id, preset = {}, after) => {
     ${F('city', 'City')}${F('country', 'Country')}${F('taxNo', (IX.S.settings.taxLabel || 'Tax') + ' / NTN Number')}
     <div class="f"><label>Default Payment Terms</label><select class="in" data-k="terms"><option value="">Use Company Default</option>${[0, 7, 14, 15, 30, 45, 60, 90].map(n => `<option value="${n}" ${String(c.terms) === String(n) ? 'selected' : ''}>${n ? 'Net ' + n + ' Days' : 'Due On Receipt'}</option>`).join('')}</select></div>
     ${F('credit', 'Credit Limit', 'number')}${F('opening', 'Opening Balance', 'number')}
+    ${isC ? `<div class="f"><label>Customer Group</label><input class="in" data-k="group" list="cgL" value="${esc(c.group || '')}" placeholder="E.g. Wholesale, Retail, VIP"><datalist id="cgL">${IX.catList('customers').map(g => `<option value="${esc(g)}">`).join('')}</datalist></div>` : ''}
     <div class="f span2"><label>Private Notes</label><textarea class="in" data-k="notes" rows="2">${esc(c.notes || '')}</textarea></div></div>`,
     foot: `${id ? '<button class="btn danger" data-del>Delete</button><span class="grow"></span>' : ''}<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok><svg class="i"><use href="#i-check"/></svg>Save</button>` });
   m.querySelector('[data-c]').onclick = () => m.close();
   m.querySelector('[data-del]')?.addEventListener('click', async () => { if (IX.S.docs.some(d => d.partyId === id)) { IX.toast('This Contact Has Documents — It Cannot Be Deleted.', 'err'); return; } if (await IX.confirm('Delete Contact?', `${c.name} will be removed.`, 'Delete')) { IX.remove(kind, id); m.close(); } });
   m.querySelector('[data-ok]').onclick = () => { $$('[data-k]', m).forEach(el => c[el.dataset.k] = el.value.trim());
-    if (!c.name) { IX.toast('Name Is Required.', 'err'); return; } const saved = IX.save(kind, c); m.close(); IX.toast('Saved'); after && after(saved); };
+    if (!c.name) { IX.toast('Name Is Required.', 'err'); return; }
+    if (isC && c.group) { const st = IX.S.settings; st.customerGroups = st.customerGroups || []; if (!st.customerGroups.includes(c.group)) { st.customerGroups.push(c.group); IX.save('settings', st, true); } }
+    const saved = IX.save(kind, c); m.close(); IX.toast('Saved'); after && after(saved); };
 };
 IX.viewParty = (kind, id) => {
   const c = IX.get(kind, id); if (!c) return; const isC = kind === 'customers'; const st = IX.partyStats(kind, id);
@@ -67,6 +72,44 @@ IX.viewParty = (kind, id) => {
   m.querySelector('[data-stm]')?.addEventListener('click', () => { const [a, b] = IX.rangeDates('year'); IX.toPDF(IX.statementHTML(c, a.slice(0, 4) === '0000' ? '2000-01-01' : IX.addMonths(IX.today(), -12), IX.today()), `Statement-${c.name.replace(/\W+/g, '-')}.pdf`); });
 };
 
+
+/* ================= CATEGORIES (products, expenses, customer groups) ================= */
+const CAT_COLORS = ['#0a9d61', '#2d6cdf', '#6a55f0', '#d48a00', '#e5482f', '#0e9fb3', '#c2418d', '#5f7d1f', '#8a5a2b', '#475569'];
+const CAT_KIND = {
+  products: { list: 'categories', field: 'category', title: 'Product Categories', fallback: 'General', col: 'products' },
+  expenses: { list: 'expenseCats', field: 'category', title: 'Expense Categories', fallback: 'Other', col: 'expenses' },
+  customers: { list: 'customerGroups', field: 'group', title: 'Customer Groups', fallback: '', col: 'customers' }
+};
+IX.catColor = (name, kind = 'products') => { const m = (IX.S.settings.catColors || {})[kind + ':' + name]; if (m) return m; let h = 0; for (const c of String(name)) h = (h * 33 + c.charCodeAt(0)) | 0; return CAT_COLORS[Math.abs(h) % CAT_COLORS.length]; };
+IX.catList = (kind) => { const K = CAT_KIND[kind]; const s = IX.S.settings; const set = new Set(s[K.list] || []); for (const x of IX.S[K.col]) if (x[K.field]) set.add(x[K.field]); return [...set].filter(Boolean); };
+IX.catChips = (kind, cur, counts) => {
+  const all = IX.catList(kind).filter(c => !counts || counts[c] || c === cur); const total = Object.values(counts || {}).reduce((a, b) => a + b, 0);
+  return `<button class="chip ${cur === 'All' ? 'on' : ''}" data-cat="All">All${counts ? ` <em>${total}</em>` : ''}</button>` + all.map(c => `<button class="chip ${cur === c ? 'on' : ''}" data-cat="${esc(c)}"><span class="cdot" style="background:${IX.catColor(c, kind)}"></span>${esc(c)}${counts ? ` <em>${counts[c] || 0}</em>` : ''}</button>`).join('');
+};
+IX.manageCategories = (kind = 'products', onDone) => {
+  const K = CAT_KIND[kind]; const s = IX.S.settings;
+  const count = c => IX.S[K.col].filter(x => (x[K.field] || '') === c).length;
+  const m = IX.modal({ title: K.title, body: `<p class="muted" style="margin:0 0 12px;font-size:13px">Rename, Recolour Or Remove. Renaming Updates Every Record That Uses It.</p><div id="cl"></div>
+    <div class="row" style="margin-top:12px"><input class="in grow" id="cn" placeholder="New ${kind === 'customers' ? 'Group' : 'Category'} Name"><button class="btn primary" id="ca"><svg class="i"><use href="#i-plus"/></svg><span>Add</span></button></div>`,
+    foot: `<button class="btn primary" data-done>Done</button>` });
+  const save = () => { IX.save('settings', IX.S.settings, true); };
+  const draw = () => { const all = IX.catList(kind);
+    m.querySelector('#cl').innerHTML = all.length ? all.map(c => `<div class="cat-row" data-c="${esc(c)}"><input type="color" value="${IX.catColor(c, kind)}" data-col aria-label="Colour"><input class="in sm" value="${esc(c)}" data-name><span class="tag">${count(c)}</span><button class="btn ghost sm danger" data-del aria-label="Remove"><svg class="i"><use href="#i-trash"/></svg></button></div>`).join('') : '<p class="dim" style="margin:0">None Yet — Add One Below.</p>'; };
+  draw();
+  const add = () => { const n = m.querySelector('#cn').value.trim(); if (!n) return; const L = s[K.list] = s[K.list] || []; if (!L.includes(n)) L.push(n); save(); m.querySelector('#cn').value = ''; draw(); };
+  m.querySelector('#ca').onclick = add; m.querySelector('#cn').onkeydown = e => { if (e.key === 'Enter') add(); };
+  m.querySelector('#cl').addEventListener('input', e => { const r = e.target.closest('[data-c]'); if (r && e.target.matches('[data-col]')) { s.catColors = { ...(s.catColors || {}), [kind + ':' + r.dataset.c]: e.target.value }; save(); } });
+  m.querySelector('#cl').addEventListener('change', e => { const r = e.target.closest('[data-c]'); if (!r || !e.target.matches('[data-name]')) return; const old = r.dataset.c, nw = e.target.value.trim(); if (!nw || nw === old) return;
+    s[K.list] = [...new Set((s[K.list] || []).map(x => x === old ? nw : x).concat(nw))]; if (s.catColors && s.catColors[kind + ':' + old]) { s.catColors[kind + ':' + nw] = s.catColors[kind + ':' + old]; delete s.catColors[kind + ':' + old]; }
+    for (const x of IX.S[K.col]) if (x[K.field] === old) { x[K.field] = nw; IX.save(K.col, x, true); }
+    save(); draw(); });
+  m.querySelector('#cl').addEventListener('click', async e => { const b = e.target.closest('[data-del]'); if (!b) return; const c = b.closest('[data-c]').dataset.c; const n = count(c);
+    if (n && !(await IX.confirm('Remove ' + c + '?', `${n} Record${n > 1 ? 's' : ''} Will Move To ${K.fallback || 'No Group'}.`, 'Remove'))) return;
+    s[K.list] = (s[K.list] || []).filter(x => x !== c); for (const x of IX.S[K.col]) if (x[K.field] === c) { x[K.field] = K.fallback; IX.save(K.col, x, true); }
+    save(); draw(); });
+  m.querySelector('[data-done]').onclick = () => { m.close(); IX.Store.emit(K.col); onDone && onDone(); };
+};
+
 /* ================= PRODUCTS & STOCK ================= */
 IX.route('products', v => {
   const s = IX.S.settings; let q = '', view = 'grid', cat = 'All', flt = 'all';
@@ -74,12 +117,13 @@ IX.route('products', v => {
     <div class="row"><label class="btn"><svg class="i"><use href="#i-upload"/></svg>Import CSV<input type="file" accept=".csv,text/csv" hidden id="imp"></label><button class="btn" id="exp">Export CSV</button><button class="btn" id="adj">Stock Adjustment</button><button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New Product</button></div></div>
     <div class="grid g4" id="pk" style="margin-bottom:14px"></div>
     <div class="row" style="margin-bottom:14px"><div class="seg" id="pf"><button data-f="all" class="on">All</button><button data-f="low">Low Stock</button><button data-f="out">Out Of Stock</button><button data-f="service">Services</button><button data-f="exp">Expiring</button></div>
-      <select class="in sm" id="pc" style="width:auto"></select><div class="grow"></div><div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Name, SKU, Barcode…"></div>
-      <div class="seg" id="pv"><button data-v="grid" class="on">Cards</button><button data-v="table">Table</button></div></div><div id="lst"></div>`;
+      <div class="grow"></div><div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Name, SKU, Barcode…"></div>
+      <div class="seg" id="pv"><button data-v="grid" class="on">Cards</button><button data-v="table">Table</button></div></div>
+    <div class="row" style="margin-bottom:14px;flex-wrap:nowrap"><div class="chips grow" id="pc"></div><button class="btn sm" id="mc"><svg class="i"><use href="#i-tag"/></svg><span>Categories</span></button></div><div id="lst"></div>`;
   const draw = () => {
     const sm = IX.stockMap(); const t = IX.today();
-    const cats = ['All', ...new Set(IX.S.products.map(p => p.category || 'General'))];
-    $('#pc', v).innerHTML = cats.map(c => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    const cnt = {}; for (const p of IX.S.products) { const c = p.category || 'General'; cnt[c] = (cnt[c] || 0) + 1; }
+    $('#pc', v).innerHTML = IX.catChips('products', cat, cnt);
     const goods = IX.S.products.filter(p => !p.service);
     const val = goods.reduce((a, p) => a + Math.max(0, sm.get(p.id) || 0) * num(p.cost), 0); const rv = goods.reduce((a, p) => a + Math.max(0, sm.get(p.id) || 0) * num(p.price), 0);
     const low = goods.filter(p => (sm.get(p.id) || 0) <= (p.low ?? s.lowStock)).length;
@@ -93,15 +137,16 @@ IX.route('products', v => {
     }).sort((a, b) => a.name.localeCompare(b.name));
     if (!list.length) { $('#lst', v).innerHTML = IX.empty('No Products Here', 'Add Products And Services To Bill Faster And Track Stock Automatically.', '<button class="btn primary" data-addp>Add Product</button>'); return; }
     if (view === 'grid') $('#lst', v).innerHTML = `<div class="pgrid">${list.map(p => { const st = sm.get(p.id) || 0; const lv = p.low ?? s.lowStock; const lowp = !p.service && st <= lv;
-      return `<div class="card pcard tilt" data-id="${p.id}"><div class="ph">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ini">${esc(p.name.slice(0, 2).toUpperCase())}</span>`}<span class="stock pill ${p.service ? 'sent' : lowp ? 'overdue' : 'paid'}">${p.service ? 'Service' : esc(IX.fmtN(st, 0) + ' ' + (p.unit || ''))}</span></div>
-      <div class="pb"><b>${esc(p.name)}</b><div class="dim" style="font-size:12px">${esc([p.sku, p.category].filter(Boolean).join(' · '))}</div><div class="row" style="justify-content:space-between;margin-top:6px"><span class="money" style="font-weight:700;color:var(--g2)">${esc(IX.money(p.price))}</span><span class="dim money" style="font-size:12px">Cost ${esc(IX.money(p.cost || 0))}</span></div>
+      return `<div class="card pcard tilt" data-id="${p.id}"><div class="ph">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ini" style="--pc:${IX.catColor(p.category || 'General')}">${esc(p.name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '#')}</span>`}<span class="pcat" style="--pc:${IX.catColor(p.category || 'General')}"><i></i>${esc(p.category || 'General')}</span><span class="stock pill ${p.service ? 'sent' : lowp ? 'overdue' : 'paid'}">${p.service ? 'Service' : esc(IX.fmtN(st, 0) + ' ' + (p.unit || ''))}</span></div>
+      <div class="pb"><b>${esc(p.name)}</b><div class="dim" style="font-size:12px">${esc(p.sku || (p.unit || 'Pcs'))}</div><div class="row" style="justify-content:space-between;margin-top:auto;padding-top:6px"><span class="money" style="font-weight:700;color:var(--g2)">${esc(IX.money(p.price))}</span><span class="dim money" style="font-size:12px">Cost ${esc(IX.money(p.cost || 0))}</span></div>
       ${p.service ? '' : `<div class="meter"><i class="${lowp ? 'low' : ''}" style="width:${Math.min(100, Math.max(4, st / Math.max(1, lv * 4) * 100))}%"></i></div>`}</div></div>`; }).join('')}</div>`;
     else $('#lst', v).innerHTML = `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Product</th><th>SKU</th><th>Category</th><th class="r">Stock</th><th class="r">Cost</th><th class="r">Price</th><th class="r">Margin</th><th>Expiry</th></tr></thead><tbody>${list.map(p => { const st = sm.get(p.id) || 0; const mg = num(p.price) ? (num(p.price) - num(p.cost)) / num(p.price) * 100 : 0;
-      return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(p.sku || '')}</td><td>${esc(p.category || '')}</td><td class="r" style="color:${!p.service && st <= (p.low ?? s.lowStock) ? 'var(--coral)' : 'inherit'}">${p.service ? '—' : esc(IX.fmtN(st, 0))}</td><td class="r money">${esc(IX.money(p.cost || 0))}</td><td class="r money">${esc(IX.money(p.price))}</td><td class="r">${mg.toFixed(1)}%</td><td>${p.expiry ? esc(IX.fmtD(p.expiry, 'DD MMM YYYY')) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`;
+      return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(p.sku || '')}</td><td><span class="cat-dot" style="--pc:${IX.catColor(p.category || 'General')}"></span>${esc(p.category || '')}</td><td class="r" style="color:${!p.service && st <= (p.low ?? s.lowStock) ? 'var(--coral)' : 'inherit'}">${p.service ? '—' : esc(IX.fmtN(st, 0))}</td><td class="r money">${esc(IX.money(p.cost || 0))}</td><td class="r money">${esc(IX.money(p.price))}</td><td class="r">${mg.toFixed(1)}%</td><td>${p.expiry ? esc(IX.fmtD(p.expiry, 'DD MMM YYYY')) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`;
     IX.tilt($('#lst', v));
   };
-  $('#q', v).oninput = e => { q = e.target.value.toLowerCase(); draw(); };
-  $('#pc', v).onchange = e => { cat = e.target.value; draw(); };
+  let qt; $('#q', v).oninput = e => { clearTimeout(qt); qt = setTimeout(() => { q = e.target.value.toLowerCase(); draw(); }, 120); };
+  $('#pc', v).onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; draw(); };
+  $('#mc', v).onclick = () => IX.manageCategories('products', draw);
   $('#pf', v).onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; flt = b.dataset.f; $$('#pf button', v).forEach(x => x.classList.toggle('on', x === b)); draw(); };
   $('#pv', v).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; view = b.dataset.v; $$('#pv button', v).forEach(x => x.classList.toggle('on', x === b)); draw(); };
   $('#add', v).onclick = () => IX.editProduct();
@@ -180,24 +225,29 @@ function stockAdjust() {
 
 /* ================= EXPENSES ================= */
 IX.route('expenses', v => {
-  const s = IX.S.settings; let q = '', range = 'month';
-  v.innerHTML = `<div class="page-h"><div><h1>Expenses</h1><p>Rent, Salaries, Bills And Everything Else — Feeds Straight Into Profit & Loss.</p></div><div class="row"><button class="btn" id="exp">Export CSV</button><button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New Expense</button></div></div>
+  const s = IX.S.settings; let q = '', range = 'month', ecat = 'All';
+  v.innerHTML = `<div class="page-h"><div><h1>Expenses</h1><p>Rent, Salaries, Bills And Everything Else — Feeds Straight Into Profit & Loss.</p></div><div class="row"><button class="btn" id="ecm"><svg class="i"><use href="#i-tag"/></svg><span>Categories</span></button><button class="btn" id="exp">Export CSV</button><button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New Expense</button></div></div>
+  <div class="chips" id="ech" style="margin-bottom:12px"></div>
   <div class="row" style="margin-bottom:14px"><select class="in sm" id="rng" style="width:auto"><option value="month">This Month</option><option value="lastmonth">Last Month</option><option value="quarter">This Quarter</option><option value="year">This Year</option><option value="all">All Time</option></select><div class="grow"></div><div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Expenses…"></div></div>
   <div class="grid" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);margin-bottom:14px" id="eg"><div id="lst"></div><div class="card"><h3>By Category</h3><div class="fig" id="ed" style="min-height:220px;margin:10px 0"></div><div id="el"></div></div></div>`;
   if (innerWidth < 900) $('#eg', v).style.gridTemplateColumns = 'minmax(0,1fr)';
   const COLS = ['#00a862', '#2f7cf6', '#f2a900', '#ff5a3c', '#7a5cff', '#0f766e', '#be185d', '#64748b', '#19d27f', '#d97706'];
   const draw = () => {
     const [a, b] = IX.rangeDates(range);
-    const list = IX.S.expenses.filter(x => x.date >= a && x.date <= b && (!q || (x.category + ' ' + (x.payee || '') + ' ' + (x.note || '')).toLowerCase().includes(q))).sort((x, y) => y.date.localeCompare(x.date));
+    const inRange = IX.S.expenses.filter(x => x.date >= a && x.date <= b); const cnt = {}; for (const x of inRange) cnt[x.category] = (cnt[x.category] || 0) + 1;
+    $('#ech', v).innerHTML = IX.catChips('expenses', ecat, cnt);
+    const list = inRange.filter(x => (ecat === 'All' || x.category === ecat) && (!q || (x.category + ' ' + (x.payee || '') + ' ' + (x.note || '')).toLowerCase().includes(q))).sort((x, y) => y.date.localeCompare(x.date));
     const total = list.reduce((s2, x) => s2 + num(x.amount), 0);
-    $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th>Method</th><th>Note</th><th class="r">Amount</th></tr></thead><tbody>${list.map(x => `<tr class="click" data-id="${x.id}"><td>${esc(IX.fmtD(x.date, 'DD MMM YYYY'))}</td><td><span class="tag">${esc(x.category)}</span></td><td>${esc(x.payee || '')}</td><td>${esc(x.method || '')}</td><td>${esc(x.note || '')}</td><td class="r money">${esc(IX.money(x.amount))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5">Total</td><td class="r money">${esc(IX.money(total))}</td></tr></tfoot></table></div>` : IX.empty('No Expenses In This Period', 'Record Your Business Spending To See True Profit.');
+    $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th>Method</th><th>Note</th><th class="r">Amount</th></tr></thead><tbody>${list.map(x => `<tr class="click" data-id="${x.id}"><td>${esc(IX.fmtD(x.date, 'DD MMM YYYY'))}</td><td><span class="cat-dot" style="--pc:${IX.catColor(x.category, 'expenses')}"></span>${esc(x.category)}</td><td>${esc(x.payee || '')}</td><td>${esc(x.method || '')}</td><td>${esc(x.note || '')}</td><td class="r money">${esc(IX.money(x.amount))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5">Total</td><td class="r money">${esc(IX.money(total))}</td></tr></tfoot></table></div>` : IX.empty('No Expenses In This Period', 'Record Your Business Spending To See True Profit.');
     const by = {}; for (const x of list) by[x.category] = (by[x.category] || 0) + num(x.amount);
-    const parts = Object.entries(by).sort((x, y) => y[1] - x[1]).map(([n, val], i) => ({ name: n, value: val, color: COLS[i % COLS.length] }));
+    const parts = Object.entries(by).sort((x, y) => y[1] - x[1]).map(([n, val]) => ({ name: n, value: val, color: IX.catColor(n, 'expenses') }));
     IX.disposeCharts(); $('#ed', v).innerHTML = ''; IX.donut($('#ed', v), parts, [IX.short(total), 'Total Spent']);
     $('#el', v).innerHTML = parts.map(p => `<div class="hbar"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${p.color};margin-right:6px"></i>${esc(p.name)}</span><b class="money">${esc(IX.money(p.value))}</b><div class="t"><i style="width:${total ? p.value / total * 100 : 0}%;background:${p.color}"></i></div></div>`).join('');
   };
   $('#rng', v).onchange = e => { range = e.target.value; draw(); }; $('#q', v).oninput = e => { q = e.target.value.toLowerCase(); draw(); };
   $('#add', v).onclick = () => IX.editExpense();
+  $('#ecm', v).onclick = () => IX.manageCategories('expenses', draw);
+  $('#ech', v).onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; ecat = b.dataset.cat; draw(); };
   v.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) IX.editExpense(tr.dataset.id); });
   $('#exp', v).onclick = () => IX.saveFile(`Expenses-${IX.today()}.csv`, IX.toCSV([['Date', 'Category', 'Payee', 'Method', 'Amount', 'Tax', 'Paid By', 'Note'], ...IX.S.expenses.map(x => [x.date, x.category, x.payee, x.method, x.amount, x.tax || 0, x.paidBy || '', x.note || ''])]), 'text/csv');
   IX.onData = draw; draw();

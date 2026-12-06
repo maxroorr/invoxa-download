@@ -7,10 +7,11 @@ new MutationObserver(() => { for (const c of document.querySelectorAll('.stack t
 
 /* ---------- toasts ---------- */
 IX.toast = (msg, kind = 'ok') => {
+  const box = $('#toasts'); box.innerHTML = '';
   const el = document.createElement('div'); el.className = 'toast ' + (kind === 'err' ? 'err' : '');
-  el.innerHTML = `<span class="ti"><svg class="i" style="width:16px;height:16px"><use href="#i-${kind === 'err' ? 'x' : 'check'}"/></svg></span><div>${esc(msg)}</div>`;
-  $('#toasts').appendChild(el); IX.sfx(kind === 'err' ? 'err' : 'pop');
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 320); }, 3200);
+  el.innerHTML = `<span class="ti"><svg class="i"><use href="#i-${kind === 'err' ? 'x' : 'check'}"/></svg></span><div>${esc(msg)}</div>`;
+  box.appendChild(el); if (kind === 'err') IX.sfx('err');
+  clearTimeout(IX._tt); IX._tt = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 220); }, kind === 'err' ? 3600 : 1900);
 };
 
 /* ---------- modal ---------- */
@@ -39,37 +40,14 @@ IX.confirm = (title, text, okLabel = 'Confirm', danger = true) => new Promise(re
 });
 
 /* ---------- confetti ---------- */
-IX.confetti = () => {
-  const c = $('#confetti'); const x = c.getContext('2d'); c.width = innerWidth; c.height = innerHeight;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const cols = ['#00a862', '#3cf0a0', '#f2a900', '#ffffff', '#19d27f', '#2f7cf6'];
-  const ps = Array.from({ length: 160 }, () => ({ x: innerWidth / 2 + (Math.random() - .5) * 200, y: innerHeight * .45, vx: (Math.random() - .5) * 16, vy: -Math.random() * 16 - 6, s: Math.random() * 7 + 4, r: Math.random() * 6, vr: (Math.random() - .5) * .4, c: cols[Math.random() * cols.length | 0], l: 1 }));
-  let f = 0;
-  (function step() {
-    x.clearRect(0, 0, c.width, c.height); f++;
-    for (const p of ps) { p.vy += .45; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr; p.l -= .006;
-      x.save(); x.globalAlpha = Math.max(0, p.l); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); x.restore(); }
-    if (f < 170) requestAnimationFrame(step); else x.clearRect(0, 0, c.width, c.height);
-  })();
-};
+IX.confetti = () => {}; // removed: no celebration popups
 
 /* ---------- motion helpers ---------- */
 IX.countUp = (root = document) => {
-  $$('[data-count]', root).forEach(el => {
-    const to = parseFloat(el.dataset.count) || 0; const fmt = el.dataset.fmt || 'money'; const t0 = performance.now(); const dur = 1100;
-    const f = v => fmt === 'money' ? IX.money(v) : fmt === 'int' ? Math.round(v).toLocaleString() : fmt === 'pct' ? v.toFixed(1) + '%' : IX.fmtN(v);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = f(to); return; }
-    (function tick(n) { const k = Math.min(1, (n - t0) / dur); const e = 1 - Math.pow(1 - k, 4); el.textContent = f(to * e); if (k < 1) requestAnimationFrame(tick); })(t0);
-  });
+  $$('[data-count]', root).forEach(el => { const to = parseFloat(el.dataset.count) || 0; const fmt = el.dataset.fmt || 'money';
+    el.textContent = fmt === 'money' ? IX.money(to) : fmt === 'int' ? Math.round(to).toLocaleString() : fmt === 'pct' ? to.toFixed(1) + '%' : IX.fmtN(to); });
 };
-IX.tilt = (root = document) => {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(hover: none)').matches) return;
-  $$('.tilt', root).forEach(el => {
-    el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width - .5, py = (e.clientY - r.top) / r.height - .5;
-      el.style.transform = `perspective(900px) rotateY(${px * 7}deg) rotateX(${-py * 7}deg) translateZ(4px)`; });
-    el.addEventListener('mouseleave', () => el.style.transform = '');
-  });
-};
+IX.tilt = () => {};
 
 /* ---------- charts (SVG at real pixel size) ---------- */
 const ros = new Set();
@@ -96,7 +74,7 @@ IX.lineChart = (host, labels, series, opt = {}) => IX.chart(host, (W, H) => {
     const pts = s.values.map((v, i) => [x(i), y(v)]);
     const d = pts.map((p, i) => { if (!i) return `M${p[0]},${p[1]}`; const p0 = pts[i - 1]; const cx = (p0[0] + p[0]) / 2; return `C${cx},${p0[1]} ${cx},${p[1]} ${p[0]},${p[1]}`; }).join('');
     const id = 'ga' + si + Math.random().toString(36).slice(2, 6);
-    if (s.area) g += `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".35"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
+    if (s.area) g += `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s.color}" stop-opacity=".16"/><stop offset="1" stop-color="${s.color}" stop-opacity="0"/></linearGradient></defs>
       <path d="${d}L${x(pts.length - 1)},${y(0)}L${x(0)},${y(0)}Z" fill="url(#${id})" style="animation:fade 1.2s both"/>`;
     g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2.6}" stroke-linecap="round" class="draw" style="--len:4000" ${s.dash ? 'stroke-dasharray="6 6"' : ''}/>`;
     if (!small) pts.forEach((p, i) => { g += `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--card)" stroke="${s.color}" stroke-width="2"><title>${esc(labels[i])}: ${esc(IX.money(s.values[i]))}</title></circle>`; });
@@ -128,7 +106,7 @@ IX.donut = (host, parts, center) => IX.chart(host, (W, H) => {
   parts.forEach((p, i) => { if (!p.value) return; const a1 = a0 + p.value / tot * Math.PI * 2 - .015; const big = a1 - a0 > Math.PI ? 1 : 0;
     const P = (a, rr) => `${cx + rr * Math.cos(a)},${cy + rr * Math.sin(a)}`;
     g += `<path d="M${P(a0, R)}A${R},${R} 0 ${big} 1 ${P(a1, R)}L${P(a1, r)}A${r},${r} 0 ${big} 0 ${P(a0, r)}Z" fill="${p.color}" style="animation:fade .6s ${i * 120}ms both"><title>${esc(p.name)}: ${esc(IX.money(p.value))}</title></path>`; a0 = a1 + .015; });
-  if (center) g += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-family="Space Grotesk" font-weight="600" font-size="${Math.max(14, R * .26)}" fill="var(--ink)">${esc(center[0])}</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11" fill="var(--ink3)">${esc(center[1])}</text>`;
+  if (center) g += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-family="Plus Jakarta Sans,Inter,sans-serif" font-weight="700" font-size="${Math.max(12, Math.min(R * .26, r * 1.5 / Math.max(3, String(center[0]).length * .62)))}" fill="var(--ink)">${esc(center[0])}</text><text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11" fill="var(--ink3)">${esc(center[1])}</text>`;
   return g;
 });
 IX.spark = (values, color = '#00a862') => {
@@ -175,7 +153,8 @@ IX.render = () => {
   v.innerHTML = ''; IX.onData = null; fn(v); v.classList.add('view-in');
   IX.countUp(v); IX.tilt(v);
   $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === name));
-  $('#side').classList.remove('open');
+  $$('#tabbar [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === name || (a.dataset.tab === 'invoices' && /^(quotes|recurring|payments)$/.test(name)) || (a.dataset.tab === 'more' && !/^(dashboard|invoices|quotes|recurring|payments|pos)$/.test(name))));
+  IX.closeSide && IX.closeSide(); window.scrollTo(0, 0);
   IX.updateBadges();
 };
 
@@ -192,7 +171,8 @@ IX.buildNav = () => {
     `<a class="nav-a" href="#${r}" data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('');
   const A = IX.Account; if (A && A.me && A.me.user && A.me.user.role === 'admin' && A.addAdminNav) A.addAdminNav();
 };
-IX.alerts = () => {
+IX.alerts = () => IX.memo('alerts' + IX.today(), alertsRaw);
+function alertsRaw() {
   const out = []; const t = IX.today(); const s = IX.S.settings;
   for (const d of IX.S.docs) { if (!IX.DOC_TYPES[d.type]?.sale) continue; if (IX.status(d) === 'overdue') out.push({ kind: 'overdue', doc: d, days: IX.daysBetween(d.due, t) }); }
   const sm = IX.stockMap();
@@ -200,7 +180,7 @@ IX.alerts = () => {
     if (p.expiry && IX.daysBetween(t, p.expiry) <= s.expiryWarnDays) out.push({ kind: 'expiry', p, days: IX.daysBetween(t, p.expiry) }); }
   for (const d of IX.S.docs) { if (!IX.DOC_TYPES[d.type]?.sale && d.type === 'bill' && IX.status(d) === 'overdue') out.push({ kind: 'billdue', doc: d, days: IX.daysBetween(d.due, t) }); }
   return out;
-};
+}
 IX.updateBadges = () => {
   const al = IX.alerts(); const bc = $('#bellCount'); bc.hidden = !al.length; bc.textContent = al.length;
   const od = IX.S.docs.filter(d => d.type === 'invoice' && IX.status(d) === 'overdue').length;

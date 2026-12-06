@@ -54,41 +54,82 @@ async function verifyLicense(tok, devHash) {
 }
 const licValid = p => p && (p.plan === 'lifetime' || !p.exp || p.exp > Date.now());
 
-/* ---------------- gate: runs before the app opens ---------------- */
+/* ---------------- gate: runs before the app opens ----------------
+   Offline first: a signed licence already on this system opens INVOXA instantly with no internet.
+   The internet is only needed to sign in the first time, to pay, and (silently, in the background) to refresh. */
+const CLOCK_SLACK = 15 * 60e3;
+function stampSeen() { const now = Date.now(); if (now > (ST.seen || 0)) { ST.seen = now; persist(); } }
+async function offlineLicence(dev) {
+  if (!ST.token || !ST.lic || !ST.pub) return null;
+  const p = await verifyLicense(ST.lic, dev.hash);
+  if (!p || !licValid(p)) return null;
+  if (ST.seen && Date.now() < ST.seen - CLOCK_SLACK) return null; // clock was turned back: confirm online once
+  return p;
+}
 A.gate = async () => {
   if (!A.enabled) return { demo: true };
-  shell('<div class="ac-wait"><span class="spin"></span><p class="ac-sub">Connecting To INVOXA Cloud…</p></div>');
-  await apiReady;
   const dev = await device(); A.device = dev;
-  // public config (plans, signing key) — pin the key the first time
-  try { const pub = await api('/api/public'); A.cfg = pub; A.plans = pub.plans; if (!ST.pub) { ST.pub = pub.publicKey; persist(); } ST.cfg = pub; persist(); }
-  catch (e) { A.cfg = ST.cfg || null; A.plans = ST.cfg?.plans || null; }
-  for (;;) {
-    if (!ST.token) await authScreen();
-    try {
-      const r = await api('/api/license/activate', { method: 'POST', body: { device: dev, orgId: ST.org || undefined } });
-      if (r.ok) { const p = await verifyLicense(r.license, dev.hash); if (!p) throw new Error('Licence check failed.'); ST.lic = r.license; ST.org = r.org.id; ST.checked = Date.now(); persist(); A.org = r.org; A.license = p; break; }
-      A.org = r.org;
-      if (r.reason === 'expired') { await planScreen(true); continue; }
-      if (r.reason === 'limit') { await limitScreen(r); continue; }
-    } catch (e) {
-      if (e.offline && ST.lic) { const p = await verifyLicense(ST.lic, dev.hash); if (p && licValid(p) && Date.now() < p.chk + 4 * 864e5) { A.license = p; A.offline = true; break; } }
-      if (e.status === 401) { ST.token = ''; persist(); continue; }
-      await message('Cannot Reach INVOXA Cloud', e.message + (ST.lic ? '' : ' INVOXA needs the internet once to activate this system.'), 'Try Again');
+  A.cfg = ST.cfg || null; A.plans = ST.cfg?.plans || null; if (ST.me) A.me = ST.me;
+  const fast = await offlineLicence(dev);
+  if (fast) {
+    A.license = fast; A.offline = true; stampSeen();
+    setTimeout(() => backgroundRefresh(), 1200);
+  } else {
+    shell('<div class="ac-wait"><span class="spin"></span><p class="ac-sub">Connecting To INVOXA Cloud…</p></div>');
+    await apiReady;
+    try { const pub = await api('/api/public'); A.cfg = pub; A.plans = pub.plans; if (!ST.pub) ST.pub = pub.publicKey; ST.cfg = pub; persist(); } catch (e) {}
+    for (;;) {
+      if (!ST.token) await authScreen();
+      try {
+        const r = await api('/api/license/activate', { method: 'POST', body: { device: dev, orgId: ST.org || undefined } });
+        if (r.ok) { const p = await verifyLicense(r.license, dev.hash); if (!p) throw new Error('Licence check failed.'); ST.lic = r.license; ST.org = r.org.id; ST.checked = Date.now(); persist(); stampSeen(); A.org = r.org; A.license = p; break; }
+        A.org = r.org;
+        if (r.reason === 'expired') { await planScreen(true); continue; }
+        if (r.reason === 'limit') { await limitScreen(r); continue; }
+      } catch (e) {
+        if (e.status === 401) { ST.token = ''; persist(); continue; }
+        await message('Internet Needed Once', (e.offline ? 'INVOXA needs the internet one time to sign in and activate this system. After that it works fully offline.' : e.message), 'Try Again');
+      }
     }
+    hideShell();
+    setTimeout(() => backgroundRefresh(true), 50);
   }
-  hideShell();
-  const loadMe = async (n) => { try { A.me = await api('/api/me'); if (A.me.user.role === 'admin') addAdminNav(); } catch (e) { if (n > 0) setTimeout(() => loadMe(n - 1), 4000); } };
-  await loadMe(3);
-  setInterval(recheck, 6 * 3600e3);
+  if (A.me && A.me.user && A.me.user.role === 'admin') addAdminNav();
+  setInterval(() => { stampSeen(); }, 10 * 60e3);
+  setInterval(() => backgroundRefresh(), 3 * 3600e3);
+  window.addEventListener('online', () => backgroundRefresh());
   return { org: ST.org, license: A.license };
 };
+/* runs quietly when the internet is there; never blocks the app */
+let refreshing = false;
+async function backgroundRefresh(skipLicence) {
+  if (!A.enabled || !ST.token || refreshing) return; refreshing = true;
+  try {
+    await apiReady;
+    try { const pub = await api('/api/public'); A.cfg = pub; A.plans = pub.plans; ST.cfg = pub; if (!ST.pub) ST.pub = pub.publicKey; persist(); showAnnouncement(pub.maintenance ? { id: 'mt-' + pub.maintenance.length, text: pub.maintenance, tone: 'warn' } : pub.announcement); } catch (e) { if (e.offline) { refreshing = false; IX.setSync && IX.setSync('local'); return; } }
+    try { A.me = await api('/api/me'); ST.me = A.me; persist(); if (A.me.user.role === 'admin') addAdminNav(); } catch (e) {}
+    if (!skipLicence) await recheck();
+    A.offline = false;
+  } finally { refreshing = false; }
+}
 async function recheck() {
   if (!A.enabled || !ST.token) return;
   try { const r = await api('/api/license/activate', { method: 'POST', body: { device: A.device, orgId: ST.org } });
-    if (r.ok) { const p = await verifyLicense(r.license, A.device.hash); if (p) { ST.lic = r.license; ST.checked = Date.now(); persist(); A.license = p; A.org = r.org; paintPlanChip(); } }
-    else { IX.toast(r.reason === 'expired' ? 'Your Plan Has Ended — Renew To Keep Using INVOXA.' : 'This System Is No Longer Active On Your Plan.', 'err'); setTimeout(() => location.reload(), 2500); }
-  } catch (e) {}
+    if (r.ok) { const p = await verifyLicense(r.license, A.device.hash); if (p) { ST.lic = r.license; ST.checked = Date.now(); persist(); stampSeen(); A.license = p; A.org = r.org; paintPlanChip(); } }
+    else { ST.lic = ''; persist(); IX.toast(r.reason === 'expired' ? 'Your Plan Has Ended — Renew To Keep Using INVOXA.' : 'This System Is No Longer Active On Your Plan.', 'err'); setTimeout(() => location.reload(), 2500); }
+  } catch (e) { if (e.status === 401) { ST.token = ''; ST.lic = ''; persist(); IX.toast('You Were Signed Out — Please Sign In Again.', 'err'); setTimeout(() => location.reload(), 2500); } }
+}
+/* message from the INVOXA team (set in the admin dashboard) */
+function showAnnouncement(an) {
+  if (!an || !an.text || !an.id) return;
+  if (an.until && Date.now() > an.until) return;
+  if ((ST.annSeen || '') === an.id) return;
+  if ($('#annBar')) return;
+  if (document.getElementById('acct')) { setTimeout(() => showAnnouncement(an), 1500); return; }
+  const b = document.createElement('div'); b.id = 'annBar'; b.className = 'ann ann-' + (an.tone || 'info');
+  b.innerHTML = `<span class="ann-dot"></span><span class="ann-t">${esc(an.text)}</span>${an.link ? `<a href="${esc(an.link)}" ${an.link.startsWith('#') ? '' : 'target="_blank" rel="noopener"'}>${esc(an.linkText || 'Learn More')}</a>` : ''}<button aria-label="Close">×</button>`;
+  b.querySelector('button').onclick = () => { ST.annSeen = an.id; persist(); b.remove(); };
+  const top = document.getElementById('top'); if (top && !document.getElementById('acct')) { b.classList.add('inline'); top.after(b); } else document.body.appendChild(b);
 }
 
 /* ---------------- full-screen auth UI ---------------- */
@@ -203,22 +244,30 @@ function limitScreen(r) {
 /* checkout modal: USDT (automatic) or Pakistan manual */
 async function checkout(plan) {
   const P = A.plans; const usdtOn = A.cfg?.usdt?.enabled; let extra = 0;
-  const price = () => plan === 'extra' ? extra * P.yearly.extraSystemPkr : P[plan].pkr + (plan === 'yearly' ? extra * P.yearly.extraSystemPkr : 0);
+  let coupon = null;
+  const base = () => plan === 'extra' ? extra * P.yearly.extraSystemPkr : P[plan].pkr + (plan === 'yearly' ? extra * P.yearly.extraSystemPkr : 0);
+  const price = () => coupon ? coupon.price : base();
   const m = IX.modal({ title: plan === 'extra' ? 'Add Extra Systems' : `Buy ${P[plan].name} Plan`, size: 'wide', body: `
     ${plan === 'yearly' || plan === 'extra' ? `<div class="f" style="margin-bottom:14px"><label>Extra Systems (${rs(P.yearly.extraSystemPkr)} Each Per Year)</label><input class="in" id="cx" type="number" min="${plan === 'extra' ? 1 : 0}" max="20" value="${plan === 'extra' ? 1 : 0}"></div>` : ''}
+    <div class="row" style="margin-bottom:6px;flex-wrap:nowrap"><input class="in grow" id="cpC" placeholder="Have A Coupon Code?" style="text-transform:uppercase"><button class="btn" id="cpA"><span>Apply</span></button></div><p class="dim" id="cpM" style="margin:0 0 6px;font-size:13px"></p>
     <div class="co-total"><span>Total</span><b id="cTot"></b></div>
     <div class="co-methods">
       <button class="co-m" data-m="usdt" ${usdtOn ? '' : 'disabled'}><b>USDT (BEP20)</b><small>${usdtOn ? 'International · Activates Automatically' : 'Not Available Right Now'}</small></button>
       <button class="co-m" data-m="manual"><b>Pakistan Payment</b><small>JazzCash · Easypaisa · Bank · Approved By Our Team</small></button></div>
     <div id="cBody"></div>` });
-  const upd = () => { extra = Math.max(plan === 'extra' ? 1 : 0, parseInt(m.querySelector('#cx')?.value || 0) || 0); m.querySelector('#cTot').textContent = rs(price()); };
+  const upd = () => { const e2 = Math.max(plan === 'extra' ? 1 : 0, parseInt(m.querySelector('#cx')?.value || 0) || 0); if (e2 !== extra && coupon) { coupon = null; m.querySelector('#cpM').textContent = 'Extra Systems Changed — Apply The Coupon Again.'; } extra = e2;
+    m.querySelector('#cTot').innerHTML = coupon ? `<s class="dim" style="font-size:15px;font-weight:500;margin-right:8px">${rs(coupon.before)}</s>${rs(coupon.price)}` : rs(price()); };
   m.querySelector('#cx')?.addEventListener('input', upd); upd();
+  m.querySelector('#cpA').onclick = async () => { const code = m.querySelector('#cpC').value.trim(); const msg = m.querySelector('#cpM'); if (!code) { coupon = null; msg.textContent = ''; upd(); return; }
+    try { const r = await api('/api/coupons/check', { method: 'POST', body: { code, plan, extraSystems: extra } }); coupon = r; msg.style.color = 'var(--g2)'; msg.textContent = `Coupon ${r.code} Applied — You Save ${rs(r.off)}.${r.price <= 0 ? ' Your Plan Is Free — Choose Any Method Below To Activate.' : ''}`; }
+    catch (x) { coupon = null; msg.style.color = 'var(--coral)'; msg.textContent = x.message; } upd(); };
   m.querySelector('.co-methods').onclick = async e => {
     const b = e.target.closest('.co-m'); if (!b || b.disabled) return;
     $$('.co-m', m).forEach(x => x.classList.toggle('on', x === b));
     const body = m.querySelector('#cBody'); body.innerHTML = '<p class="dim">Creating Your Order…</p>';
     try {
-      const r = await api('/api/orders', { method: 'POST', body: { plan, method: b.dataset.m, extraSystems: extra } });
+      const r = await api('/api/orders', { method: 'POST', body: { plan, method: b.dataset.m, extraSystems: extra, coupon: coupon ? coupon.code : '' } });
+      if (r.paid) return paid(m);
       if (b.dataset.m === 'usdt') usdtView(body, r.order, m); else manualView(body, r, m);
     } catch (x) { body.innerHTML = `<p class="ac-err">${esc(x.message)}</p>`; }
   };
@@ -259,7 +308,7 @@ function manualView(el, r, m) {
   };
 }
 function copyBtns(el) { el.querySelectorAll('[data-c]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.c); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); } catch (e) {} }); }
-function paid(m) { m.close && m.close(); IX.confetti(); IX.sfx('cash'); IX.toast('Payment Received — Your Plan Is Active!'); if (A._planResolve) { const r = A._planResolve; A._planResolve = null; hideShell(); r(); } else setTimeout(() => location.reload(), 1800); }
+function paid(m) { m.close && m.close(); IX.toast('Payment Received — Your Plan Is Active!'); if (A._planResolve) { const r = A._planResolve; A._planResolve = null; hideShell(); r(); } else setTimeout(() => location.reload(), 1800); }
 
 async function signOut(silent) {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
@@ -298,7 +347,9 @@ IX.route && IX.route('account', async v => {
   v.innerHTML = `<div class="page-h"><div><h1>Plan & Account</h1><p>Your Plan, Systems, Team And Billing.</p></div><div class="row">${me0 && me0.user.role === 'admin' ? '<button class="btn primary" id="acAD">Admin Dashboard</button>' : ''}<button class="btn" id="acSO">Sign Out</button></div></div><div id="acB"><p class="dim">Loading…</p></div>`;
   $('#acSO', v).onclick = () => signOut();
   const ad = $('#acAD', v); if (ad) ad.onclick = () => A.openAdmin();
-  let me; try { me = A.me = await api('/api/me'); } catch (e) { $('#acB', v).innerHTML = `<p class="dim">${esc(e.message)}</p>`; return; }
+  let me; try { me = A.me = await api('/api/me'); ST.me = me; persist(); } catch (e) {
+    if (ST.me && ST.me.orgs) { me = ST.me; const n = document.createElement('div'); n.className = 'card'; n.style.cssText = 'margin-bottom:14px;background:var(--amber-s);border-color:#f3dca5'; n.innerHTML = '<b>You Are Offline</b> <span class="muted">— Showing Your Last Saved Plan Details. Everything Else Keeps Working.</span>'; v.querySelector('.page-h').after(n); }
+    else { $('#acB', v).innerHTML = `<div class="card"><b>You Are Offline</b><p class="muted" style="margin:6px 0 0">Plan Details Need Internet. Invoices, POS, Stock And Reports Keep Working Offline.</p></div>`; return; } }
   if (me.user.role === 'admin') { addAdminNav(); if (!$('#acAD', v)) { const b = document.createElement('button'); b.className = 'btn primary'; b.id = 'acAD'; b.textContent = 'Admin Dashboard'; b.onclick = () => A.openAdmin(); $('#acSO', v).before(b); } }
   const o = me.orgs.find(x => x.id === ST.org) || me.orgs[0]; A.org = o; const owner = o.role === 'owner';
   const days = o.expires ? Math.ceil((o.expires - Date.now()) / 864e5) : null;
@@ -330,16 +381,24 @@ IX.route && IX.route('account', async v => {
 /* ---------------- cloud sync: owner, team, phone and web share one business ---------------- */
 const Sync = A.Sync = { dirty: new Map(), timer: 0, pulling: false };
 const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses'];
-Sync.mark = (kind, obj, del) => { if (!A.enabled || !ST.token) return; Sync.dirty.set(kind + ':' + (obj.id || 'main'), { kind, id: kind === 'settings' ? 'main' : obj.id, body: del ? null : obj, updated: obj.updatedAt || Date.now(), deleted: !!del }); clearTimeout(Sync.timer); Sync.timer = setTimeout(Sync.push, 2500); IX.setSync && IX.setSync('busy'); };
+/* the list of changes waiting to sync is kept on disk, so work done offline is sent the next time the internet is there */
+const QKEY = () => 'invoxa.syncq.' + (ST.org || '');
+const saveQ = () => { try { localStorage.setItem(QKEY(), JSON.stringify([...Sync.dirty.values()].map(c => ({ kind: c.kind, id: c.id, deleted: c.deleted })))); } catch (e) {} };
+const loadQ = () => { try { for (const c of JSON.parse(localStorage.getItem(QKEY()) || '[]')) Sync.dirty.set(c.kind + ':' + c.id, c); } catch (e) {} };
+const bodyOf = c => { if (c.deleted) return null; if (c.kind === 'settings') { const b = { ...IX.S.settings }; delete b.pinHash; return b; } return (IX.S[c.kind] || []).find(x => x.id === c.id) || null; };
+Sync.mark = (kind, obj, del) => { if (!A.enabled || !ST.token) return; const id = kind === 'settings' ? 'main' : obj.id; Sync.dirty.set(kind + ':' + id, { kind, id, deleted: !!del }); saveQ(); clearTimeout(Sync.timer); Sync.timer = setTimeout(Sync.push, 2500); };
 Sync.push = async () => {
-  if (!Sync.dirty.size) return; const batch = [...Sync.dirty.values()].slice(0, 400); batch.forEach(c => Sync.dirty.delete(c.kind + ':' + (c.kind === 'settings' ? 'main' : c.id)));
-  const clean = batch.map(c => { if (c.kind === 'settings' && c.body) { const b = { ...c.body }; delete b.pinHash; return { ...c, body: b }; } return c; });
-  try { await api('/api/sync', { method: 'POST', body: { org: ST.org, changes: clean } }); IX.setSync && IX.setSync('cloud'); }
-  catch (e) { batch.forEach(c => Sync.dirty.set(c.kind + ':' + (c.kind === 'settings' ? 'main' : c.id), c)); IX.setSync && IX.setSync('local'); }
-  if (Sync.dirty.size) Sync.timer = setTimeout(Sync.push, 8000);
+  if (!Sync.dirty.size || !navigator.onLine) return;
+  const batch = [...Sync.dirty.values()].slice(0, 400);
+  const changes = batch.map(c => { const body = bodyOf(c); if (!c.deleted && !body) return null; return { kind: c.kind, id: c.id, body, updated: (body && body.updatedAt) || Date.now(), deleted: c.deleted }; }).filter(Boolean);
+  try {
+    if (changes.length) await api('/api/sync', { method: 'POST', body: { org: ST.org, changes } });
+    batch.forEach(c => Sync.dirty.delete(c.kind + ':' + c.id)); saveQ(); IX.setSync && IX.setSync('cloud');
+  } catch (e) { IX.setSync && IX.setSync('local'); }
+  if (Sync.dirty.size) Sync.timer = setTimeout(Sync.push, 15000);
 };
 Sync.pull = async (first) => {
-  if (Sync.pulling || !ST.token) return; Sync.pulling = true; let changed = 0;
+  if (Sync.pulling || !ST.token || !navigator.onLine) return; Sync.pulling = true; let changed = 0;
   try {
     const key = 'since_' + ST.org; let since = ST[key] || 0;
     for (let i = 0; i < 20; i++) {
@@ -357,7 +416,7 @@ Sync.pull = async (first) => {
       for (const k of KINDS) for (const x of IX.S[k]) Sync.mark(k, x); Sync.mark('settings', IX.S.settings);
     }
     ST[key] = since; persist();
-    if (changed) { IX.Store.saveLocal(); IX.Store.emit('sync'); }
+    if (changed) { IX.bump(); IX.Store.saveLocal(); IX.Store.emit('sync'); }
     IX.setSync && IX.setSync('cloud');
   } catch (e) { if (e.status === 402) IX.toast('Your Plan Has Ended — Cloud Sync Is Paused.', 'err'); IX.setSync && IX.setSync('local'); }
   Sync.pulling = false;
@@ -367,7 +426,8 @@ Sync.start = () => {
   // hook every save/delete in the app
   const q = IX.Store.queue.bind(IX.Store);
   IX.Store.queue = (kind, obj, del) => { q(kind, obj, del); Sync.mark(kind, obj, del); };
-  Sync.pull(true);
+  loadQ();
+  if (navigator.onLine) { Sync.pull(true).then(() => Sync.push()); } else IX.setSync && IX.setSync('local');
   setInterval(() => Sync.pull(), 30000);
   window.addEventListener('focus', () => Sync.pull());
   window.addEventListener('online', () => { Sync.push(); Sync.pull(); });
