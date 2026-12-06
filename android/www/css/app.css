@@ -124,6 +124,7 @@ kbd{font:600 11px var(--f2);border:1px solid var(--line2);border-bottom-width:2p
 .grow{flex:1}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:0 15px;border-radius:11px;border:1px solid var(--line2);background:var(--card);cursor:pointer;font-weight:600;font-size:13.5px;white-space:nowrap;transition:background .15s,box-shadow .15s,border-color .15s,color .15s,transform .1s;text-decoration:none;color:var(--ink);max-width:100%;box-shadow:var(--sh)}
 .btn>span{overflow:hidden;text-overflow:ellipsis}
+.row>.btn,.card-h .btn{flex-shrink:0}
 .btn:hover{border-color:#b9dcc9;background:#fbfdfc;color:var(--g2)}
 .btn:active{transform:translateY(1px)}
 .btn.primary{background:linear-gradient(180deg,#12b072,#0a9d61);border-color:#08905a;color:#fff;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 6px 14px -8px rgba(10,157,97,.8)}

@@ -110,6 +110,47 @@ IX.manageCategories = (kind = 'products', onDone) => {
   m.querySelector('[data-done]').onclick = () => { m.close(); IX.Store.emit(K.col); onDone && onDone(); };
 };
 
+/* a category dropdown's "+ New" option turns it into a text box */
+document.addEventListener('change', e => { const sel = e.target.closest('select[data-catsel]'); if (!sel || sel.value !== '__new') return;
+  const inp = document.createElement('input'); inp.className = 'in'; inp.dataset.k = sel.dataset.k; inp.placeholder = 'New Category Name'; sel.replaceWith(inp); inp.focus(); });
+/* ================= CATEGORIES PAGE ================= */
+IX.route('categories', v => {
+  let kind = (location.hash.split('-')[1] || 'products'); if (!CAT_KIND[kind]) kind = 'products';
+  const LBL = { products: ['Product Categories', 'box', 'Group Products For Faster POS, Filters And Reports.'], expenses: ['Expense Categories', 'wallet', 'Rent, Salaries, Bills — See Where Money Goes.'], customers: ['Customer Groups', 'users', 'Wholesale, Retail, VIP — Filter And Target Customers.'] };
+  const draw = () => {
+    const K = CAT_KIND[kind]; const s = IX.S.settings; const all = IX.catList(kind);
+    const count = c => IX.S[K.col].filter(x => (x[K.field] || '') === c).length;
+    const money = c => kind === 'expenses' ? IX.S.expenses.filter(x => x.category === c).reduce((a, x) => a + num(x.amount), 0) : kind === 'products' ? null : null;
+    v.innerHTML = `<div class="page-h"><div><h1>Categories</h1><p>Organise Products, Expenses And Customers With Colour-Coded Categories.</p></div></div>
+      <div class="grid g3" style="margin-bottom:16px">${Object.entries(LBL).map(([k, [l, ic, sub]]) => `<button class="qa ${k === kind ? '' : ''}" data-k="${k}" style="${k === kind ? 'border-color:var(--g);box-shadow:0 0 0 3px var(--glow)' : ''}"><span class="qi"><svg class="i"><use href="#i-${ic}"/></svg></span><span>${l}<small>${IX.catList(k).length} Total · ${sub}</small></span></button>`).join('')}</div>
+      <div class="card"><div class="card-h"><div><h3>${LBL[kind][0]}</h3><p>Rename, Change Colour Or Remove. Changes Update Every Record Instantly.</p></div>
+        <div class="row" style="flex-wrap:nowrap"><input class="in" id="nc" placeholder="New ${kind === 'customers' ? 'Group' : 'Category'} Name" style="max-width:260px"><button class="btn primary" id="ad"><svg class="i"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
+        ${all.length ? `<div class="pgrid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr))">${all.map(c => { const col = IX.catColor(c, kind); const n = count(c); const m = money(c);
+          return `<div class="card" data-c="${esc(c)}" style="padding:14px;border-left:4px solid ${col}"><div class="row" style="flex-wrap:nowrap"><input type="color" value="${col}" data-col style="width:34px;height:34px;border:1px solid var(--line2);border-radius:10px;padding:2px;background:#fff;cursor:pointer;flex:none"><input class="in sm grow" value="${esc(c)}" data-name></div>
+          <div class="row" style="justify-content:space-between;margin-top:10px"><span class="dim" style="font-size:13px">${n} ${kind === 'products' ? 'Product' : kind === 'expenses' ? 'Expense' : 'Customer'}${n === 1 ? '' : 's'}${m != null ? ' · ' + esc(IX.money(m)) : ''}</span>
+          <span class="row" style="gap:4px"><button class="btn sm ghost" data-open>View</button><button class="btn sm ghost danger" data-del aria-label="Remove"><svg class="i"><use href="#i-trash"/></svg></button></span></div></div>`; }).join('')}</div>`
+          : IX.empty('No Categories Yet', 'Type A Name Above And Press Add.')}</div>`;
+  };
+  const save = () => IX.save('settings', IX.S.settings, true);
+  const add = () => { const K = CAT_KIND[kind]; const s = IX.S.settings; const n = $('#nc', v).value.trim(); if (!n) return; const L = s[K.list] = s[K.list] || []; if (!L.includes(n)) L.push(n); save(); IX.toast('Added'); draw(); };
+  v.addEventListener('click', async e => {
+    const k = e.target.closest('[data-k]'); if (k) { kind = k.dataset.k; history.replaceState(null, '', '#categories-' + kind); return draw(); }
+    if (e.target.closest('#ad')) return add();
+    const card = e.target.closest('[data-c]'); if (!card) return; const c = card.dataset.c; const K = CAT_KIND[kind]; const s = IX.S.settings;
+    if (e.target.closest('[data-open]')) return IX.go(K.col);
+    if (e.target.closest('[data-del]')) { const n = IX.S[K.col].filter(x => x[K.field] === c).length;
+      if (!(await IX.confirm('Remove ' + c + '?', n ? `${n} Record${n > 1 ? 's' : ''} Will Move To ${K.fallback || 'No Group'}.` : 'It Is Not Used Anywhere.', 'Remove'))) return;
+      s[K.list] = (s[K.list] || []).filter(x => x !== c); for (const x of IX.S[K.col]) if (x[K.field] === c) { x[K.field] = K.fallback; IX.save(K.col, x, true); } save(); IX.Store.emit(K.col); draw(); }
+  });
+  v.addEventListener('keydown', e => { if (e.target.id === 'nc' && e.key === 'Enter') add(); });
+  v.addEventListener('input', e => { const card = e.target.closest('[data-c]'); if (card && e.target.matches('[data-col]')) { const s = IX.S.settings; s.catColors = { ...(s.catColors || {}), [kind + ':' + card.dataset.c]: e.target.value }; card.style.borderLeftColor = e.target.value; save(); } });
+  v.addEventListener('change', e => { const card = e.target.closest('[data-c]'); if (!card || !e.target.matches('[data-name]')) return; const old = card.dataset.c, nw = e.target.value.trim(); if (!nw || nw === old) return;
+    const K = CAT_KIND[kind]; const s = IX.S.settings;
+    s[K.list] = [...new Set((s[K.list] || []).map(x => x === old ? nw : x).concat(nw))]; if (s.catColors && s.catColors[kind + ':' + old]) { s.catColors[kind + ':' + nw] = s.catColors[kind + ':' + old]; delete s.catColors[kind + ':' + old]; }
+    for (const x of IX.S[K.col]) if (x[K.field] === old) { x[K.field] = nw; IX.save(K.col, x, true); } save(); IX.Store.emit(K.col); IX.toast('Renamed'); draw(); });
+  IX.onData = draw; draw();
+});
+
 /* ================= PRODUCTS & STOCK ================= */
 IX.route('products', v => {
   const s = IX.S.settings; let q = '', view = 'grid', cat = 'All', flt = 'all';
@@ -171,7 +212,7 @@ IX.editProduct = (id, preset = {}, after) => {
       ${id && !p.service ? `<div class="card" style="margin-top:12px;padding:12px;text-align:center"><div class="dim" style="font-size:12px">In Stock</div><div style="font:700 26px var(--f1)">${esc(IX.fmtN(stock, 0))}</div><div class="dim" style="font-size:12px">${esc(p.unit || '')}</div></div>` : ''}</div>
     <div class="fg c2">${F('name', 'Product / Service Name *')}<div class="f"><label>Type</label><select class="in" data-k="service"><option value="">Stock Item (Goods)</option><option value="1" ${p.service ? 'selected' : ''}>Service (No Stock)</option></select></div>
     ${F('sku', 'SKU / Code')}<div class="f"><label>Barcode</label><div class="row" style="flex-wrap:nowrap"><input class="in" data-k="barcode" value="${esc(p.barcode || '')}"><button class="btn sm" id="genbc" type="button">Generate</button></div></div>
-    <div class="f"><label>Category</label><input class="in" data-k="category" list="catL" value="${esc(p.category || '')}"><datalist id="catL">${s.categories.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div class="f"><label>Category</label><select class="in" data-k="category" data-catsel="products">${[...new Set(['General', ...IX.catList('products'), p.category || 'General'])].map(c => `<option ${c === (p.category || 'General') ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new">+ New Category…</option></select></div>
     <div class="f"><label>Unit</label><input class="in" data-k="unit" list="unitL" value="${esc(p.unit || '')}"><datalist id="unitL">${s.units.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
     ${F('cost', 'Cost Price', 'number')}${F('price', 'Sale Price *', 'number')}
     <div class="f"><label>Tax</label><select class="in" data-k="tax">${s.taxes.map(t => `<option value="${t.id}" ${t.id === p.tax ? 'selected' : ''}>${esc(t.name)} (${t.rate}%)</option>`).join('')}</select></div>
@@ -256,7 +297,7 @@ IX.editExpense = (id) => {
   const s = IX.S.settings; const x = id ? IX.clone(IX.get('expenses', id)) : { date: IX.today(), category: s.expenseCats[0], amount: '', method: s.payMethods[0] };
   const m = IX.modal({ title: id ? 'Edit Expense' : 'New Expense', body: `<div class="fg c2">
     <div class="f"><label>Date</label><input class="in" type="date" data-k="date" value="${esc(x.date)}"></div><div class="f"><label>Amount *</label><input class="in" type="number" step="any" data-k="amount" value="${esc(x.amount)}"></div>
-    <div class="f"><label>Category</label><input class="in" data-k="category" list="ecl" value="${esc(x.category)}"><datalist id="ecl">${s.expenseCats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+    <div class="f"><label>Category</label><select class="in" data-k="category" data-catsel="expenses">${[...new Set([...IX.catList('expenses'), x.category].filter(Boolean))].map(c => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new">+ New Category…</option></select></div>
     <div class="f"><label>Payee / Vendor</label><input class="in" data-k="payee" value="${esc(x.payee || '')}" list="supL"><datalist id="supL">${IX.S.suppliers.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></div>
     <div class="f"><label>Payment Method</label><select class="in" data-k="method">${s.payMethods.map(p => `<option ${p === x.method ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div><div class="f"><label>Tax Included</label><input class="in" type="number" step="any" data-k="tax" value="${esc(x.tax || '')}"></div>
     <div class="f"><label>Paid By</label><input class="in" data-k="paidBy" value="${esc(x.paidBy || '')}"></div><div class="f"><label>Reference</label><input class="in" data-k="ref" value="${esc(x.ref || '')}"></div>

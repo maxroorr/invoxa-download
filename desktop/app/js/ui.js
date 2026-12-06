@@ -162,7 +162,7 @@ const NAV = [
   ['', [['dashboard', 'Dashboard', 'home']]],
   ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['payments', 'Payments', 'cash']]],
   ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
-  ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
+  ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
   ['Insights', [['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']]],
   ...(window.INVOXA_BUILD ? [['Account', [['account', 'Plan & Account', 'star']]]] : [])
 ];
@@ -197,7 +197,7 @@ IX.palette = () => {
     ['New Proforma Invoice', '', () => IX.newDoc('proforma')], ['New Credit Note', '', () => IX.newDoc('credit')], ['New Delivery Note', '', () => IX.newDoc('delivery')],
     ['New Purchase Order', '', () => IX.newDoc('po')], ['New Purchase Bill', '', () => IX.newDoc('bill')], ['New Customer', 'Alt+C', () => IX.editParty('customers')],
     ['New Product', 'Alt+P', () => IX.editProduct()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
-    ...['dashboard', 'invoices', 'quotes', 'recurring', 'payments', 'customers', 'suppliers', 'products', 'purchases', 'expenses', 'reports', 'settings'].map(r => ['Go To ' + r[0].toUpperCase() + r.slice(1), '', () => IX.go(r)]),
+    ...['dashboard', 'invoices', 'quotes', 'recurring', 'payments', 'customers', 'suppliers', 'products', 'categories', 'purchases', 'expenses', 'reports', 'settings'].map(r => ['Go To ' + r[0].toUpperCase() + r.slice(1), '', () => IX.go(r)]),
     ['Backup Data (JSON)', '', () => IX.backup()], ['Thermal Printer Settings', '', () => { location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 50); }]
   ];
   const m = IX.modal({ body: `<input class="in" id="palIn" placeholder="Type A Command, Invoice No., Customer Or Product…" autocomplete="off"><div class="pal-list" id="palList"></div>`, cls: 'pal' });
