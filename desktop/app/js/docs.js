@@ -494,7 +494,8 @@ IX.route('pos', v => {
   <div class="grid" style="grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);align-items:start" id="posG">
     <div><div class="row" style="margin-bottom:12px"><div class="search-in grow"><svg class="i"><use href="#i-scan"/></svg><input class="in" id="pq" placeholder="Scan Barcode Or Search Product…" autofocus></div></div>
       <div class="chips" id="pcat" style="margin-bottom:12px"></div><div class="pgrid" id="pgrid"></div></div>
-    <div class="card" style="position:sticky;top:76px"><div class="card-h"><h3>Current Sale</h3><button class="btn sm ghost" id="pclr">Clear</button></div>
+    <button class="pos-bar" id="posBar" hidden><span class="pb-n" id="pbN">0</span><span>View Cart</span><b class="money" id="pbT"></b></button>
+    <div class="card" id="posCart" style="position:sticky;top:76px"><div class="card-h"><h3>Current Sale</h3><button class="btn sm ghost" id="pclr">Clear</button></div>
       <div class="f" style="margin-bottom:10px"><input class="in sm" id="pcust" placeholder="Customer (Optional — Walk-In)"></div>
       <div id="pcart" style="display:grid;gap:8px;max-height:40vh;overflow:auto"></div>
       <div class="sum-box" id="psum" style="margin-top:12px"></div>
@@ -517,6 +518,7 @@ IX.route('pos', v => {
     v.querySelector('#pcart').innerHTML = cart.length ? cart.map((it, i) => `<div class="row" style="flex-wrap:nowrap;padding:8px;border-radius:12px;background:var(--card2)"><div class="grow"><b style="font-size:14px">${esc(it.name)}</b><div class="dim money" style="font-size:12px">${esc(IX.money(it.price))}</div></div>
       <button class="btn sm" data-dq="${i}">−</button><b style="min-width:26px;text-align:center">${it.qty}</b><button class="btn sm" data-iq="${i}">+</button></div>`).join('') : '<p class="dim" style="text-align:center;margin:20px 0">Cart Is Empty — Tap A Product Or Scan.</p>';
     const c = IX.calc(docOf()); const tn = num(v.querySelector('#pt').value);
+    { const n = cart.reduce((a, i) => a + i.qty, 0); const bar = v.querySelector('#posBar'); bar.hidden = !n; v.querySelector('#pbN').textContent = n; v.querySelector('#pbT').textContent = IX.money(c.total); }
     v.querySelector('#psum').innerHTML = `<div><span>Items</span><span>${cart.reduce((a, i) => a + i.qty, 0)}</span></div>${c.tax ? `<div><span>Tax</span><span class="money">${esc(IX.money(c.tax))}</span></div>` : ''}<div class="gt"><span>Total</span><span class="money">${esc(IX.money(c.total))}</span></div>${tn ? `<div><span>Change</span><b class="money" style="color:var(--g2)">${esc(IX.money(Math.max(0, tn - c.total)))}</b></div>` : ''}`;
     const tot = c.total; const notes = [tot, ...[500, 1000, 5000].filter(n => n > tot).slice(0, 3)].map(n => Math.ceil(n));
     v.querySelector('#pquick').innerHTML = tot ? notes.map(n => `<button class="btn sm" data-tn="${n}">${n === Math.ceil(tot) ? 'Exact' : esc(IX.money(n, { d: 0 }))}</button>`).join('') : '';
@@ -536,6 +538,7 @@ IX.route('pos', v => {
   pq.oninput = e => { q = e.target.value.toLowerCase(); grid(); };
   pq.onkeydown = e => { if (e.key !== 'Enter') return; const code = pq.value.trim().toLowerCase(); const p = IX.S.products.find(x => [x.barcode, x.sku].some(c => c && String(c).toLowerCase() === code)) || (IX.S.products.filter(x => x.name.toLowerCase().includes(code)).length === 1 ? IX.S.products.find(x => x.name.toLowerCase().includes(code)) : null);
     if (p) { add(p); pq.value = ''; q = ''; grid(); } else IX.toast('No Exact Match — Tap The Product Instead.', 'err'); };
+  v.querySelector('#posBar').onclick = () => v.querySelector('#posCart').scrollIntoView({ behavior: 'smooth', block: 'start' });
   v.querySelector('#pgo').onclick = async () => {
     if (!cart.length) { IX.toast('Cart Is Empty.', 'err'); return; }
     const d = docOf(); const c = IX.calc(d); d.number = IX.nextNumber('receipt', false); d.status = 'sent'; d.salesperson = d.salesperson || '';
