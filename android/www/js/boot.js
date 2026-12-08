@@ -12,7 +12,8 @@ IX.setSync = (st) => {
   el.title = acct ? (online ? 'Everything Is Saved On This Device And Backed Up To Your INVOXA Account' : 'Working Offline — Everything Is Saved On This Device And Will Sync When The Internet Is Back') : IX.Store.cloud ? 'Your Data Is Saved Privately To Your Claude Account And This Device' : 'Your Data Is Saved In This Browser';
 };
 addEventListener('offline', () => IX.setSync && IX.setSync('local'));
-IX.paintMe = () => { const s = IX.S.settings; const a = $('#meAvatar'); a.innerHTML = s.company.logo ? `<img src="${s.company.logo}" alt="">` : esc((s.company.name || 'N').trim().slice(0, 1).toUpperCase()); a.title = s.company.name; };
+IX.paintMe = () => { const s = IX.S.settings; const a = $('#meAvatar'); if (!a) return; const key = (s.company.logo || '').length + '|' + (s.company.logo || '').slice(-40) + '|' + s.company.name; if (a.dataset.k === key) return; a.dataset.k = key;
+  a.classList.toggle('has-logo', !!s.company.logo); a.innerHTML = s.company.logo ? `<img src="${s.company.logo}" alt="">` : esc((s.company.name || 'N').trim().slice(0, 1).toUpperCase()); a.title = s.company.name || ''; };
 IX.paintSound = () => $('#soundBtn').classList.toggle('off', !IX.S.settings.sound);
 
 /* PIN lock */

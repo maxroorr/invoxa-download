@@ -149,6 +149,7 @@ IX.current = () => (location.hash || '#dashboard').slice(1).split('-')[0] || 'da
 IX.render = () => {
   const name = IX.current(); const fn = IX.routes[name] || IX.routes.dashboard;
   IX.disposeCharts(); IX.fx3d && IX.fx3d.stop();
+  try { IX.paintMe && IX.paintMe(); } catch (e) {}
   const old = $('#view'); const v = old.cloneNode(false); v.classList.remove('view-in'); old.replaceWith(v); /* fresh element: drops every listener the previous page added */
   v.innerHTML = ''; IX.onData = null; fn(v); v.classList.add('view-in');
   IX.countUp(v); IX.tilt(v);

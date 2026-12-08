@@ -416,7 +416,7 @@ Sync.pull = async (first) => {
       for (const k of KINDS) for (const x of IX.S[k]) Sync.mark(k, x); Sync.mark('settings', IX.S.settings);
     }
     ST[key] = since; persist();
-    if (changed) { IX.bump(); IX.Store.saveLocal(); IX.Store.emit('sync'); }
+    if (changed) { IX.bump(); IX.Store.saveLocal(); IX.Store.emit('sync'); try { IX.paintMe(); } catch (e) {} }
     IX.setSync && IX.setSync('cloud');
   } catch (e) { if (e.status === 402) IX.toast('Your Plan Has Ended — Cloud Sync Is Paused.', 'err'); IX.setSync && IX.setSync('local'); }
   Sync.pulling = false;
