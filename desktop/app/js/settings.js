@@ -38,15 +38,21 @@ const PANES = {
   company(el) {
     const s = IX.S.settings;
     el.innerHTML = card('Business Details', `<div class="grid" style="grid-template-columns:170px minmax(0,1fr);gap:18px" id="cg">
-      <div><label class="logo-drop" id="lg">${s.company.logo ? `<img src="${s.company.logo}" alt="Logo">` : 'Click To Upload<br>Your Logo'}<input type="file" accept="image/*" hidden></label>${s.company.logo ? '<button class="btn sm ghost" id="rmlg" style="margin-top:6px">Remove Logo</button>' : ''}
-        <div style="margin-top:14px"><label class="logo-drop" id="sg" style="height:80px">${s.company.signature ? `<img src="${s.company.signature}" alt="Signature">` : 'Upload Signature / Stamp'}<input type="file" accept="image/*" hidden></label></div></div>
+      <div><div class="img-box"><label class="logo-drop" id="lg">${s.company.logo ? `<img src="${s.company.logo}" alt="Logo">` : 'Click To Upload<br>Your Logo'}<input type="file" accept="image/*" hidden></label>${s.company.logo ? '<button class="img-x" id="rmlgX" title="Remove Logo" aria-label="Remove Logo"><svg class="i"><use href="#i-x"/></svg></button>' : ''}</div>
+        ${s.company.logo ? '<div class="row img-acts"><button class="btn sm" id="chlg"><span>Change</span></button><button class="btn sm danger" id="rmlg"><svg class="i"><use href="#i-trash"/></svg><span>Remove Logo</span></button></div>' : ''}
+        <div style="margin-top:14px"><div class="img-box"><label class="logo-drop" id="sg" style="height:80px">${s.company.signature ? `<img src="${s.company.signature}" alt="Signature">` : 'Upload Signature / Stamp'}<input type="file" accept="image/*" hidden></label>${s.company.signature ? '<button class="img-x" id="rmsgX" title="Remove Signature" aria-label="Remove Signature"><svg class="i"><use href="#i-x"/></svg></button>' : ''}</div>
+        ${s.company.signature ? '<div class="row img-acts"><button class="btn sm danger" id="rmsg"><svg class="i"><use href="#i-trash"/></svg><span>Remove Signature</span></button></div>' : ''}</div></div>
       <div class="fg c2">${inp('company.name', 'Business Name')}${inp('company.tagline', 'Tagline')}<div class="f span2"><label>Address</label><textarea class="in" data-s="company.address" rows="2"></textarea></div>
       ${inp('company.city', 'City')}${inp('company.country', 'Country')}${inp('company.phone', 'Phone / WhatsApp', 'tel')}${inp('company.email', 'Email', 'email')}${inp('company.website', 'Website')}${inp('company.taxNo', 'Tax / NTN / GST Number')}${inp('company.regNo', 'Registration No')}${inp('taxLabel', 'Tax Label (GST, VAT, Sales Tax)')}</div></div>`, 'This Appears On Every Invoice, Receipt And Report.');
     if (innerWidth < 600) $('#cg', el).style.gridTemplateColumns = 'minmax(0,1fr)';
     bind(el, p => { if (p === 'company.name') IX.paintMe(); });
     $('#lg input', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; s.company.logo = await IX.imgToData(f, 320); IX.save('settings', s, true); IX.paintMe(); PANES.company(el); IX.toast('Logo Updated'); };
     $('#sg input', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; s.company.signature = await IX.imgToData(f, 300); IX.save('settings', s, true); PANES.company(el); IX.toast('Signature Saved'); };
-    $('#rmlg', el)?.addEventListener('click', () => { s.company.logo = ''; IX.save('settings', s, true); IX.paintMe(); PANES.company(el); });
+    const rmLogo = async () => { if (!(await IX.confirm('Remove Logo?', 'Your Logo Will Be Removed From The App And From New Invoices. You Can Upload It Again Any Time.', 'Remove'))) return; s.company.logo = ''; IX.save('settings', s, true); IX.paintMe(); PANES.company(el); IX.toast('Logo Removed'); };
+    const rmSign = async () => { if (!(await IX.confirm('Remove Signature?', 'The Signature / Stamp Will No Longer Print On Invoices.', 'Remove'))) return; s.company.signature = ''; IX.save('settings', s, true); PANES.company(el); IX.toast('Signature Removed'); };
+    $('#rmlg', el)?.addEventListener('click', rmLogo); $('#rmlgX', el)?.addEventListener('click', rmLogo);
+    $('#rmsg', el)?.addEventListener('click', rmSign); $('#rmsgX', el)?.addEventListener('click', rmSign);
+    $('#chlg', el)?.addEventListener('click', () => $('#lg input', el).click());
   },
   docs(el) {
     const s = IX.S.settings;
