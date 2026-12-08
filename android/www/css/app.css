@@ -505,3 +505,20 @@ input[type=color].in{padding:4px;width:64px}
 .theme-dd .i{width:18px;height:18px}
 th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--ink)}th.sortable.on{color:var(--g2)}
 th.sortable .sa{margin-left:5px;font-size:9px;opacity:.6}th.sortable.on .sa{opacity:1}
+/* tick-to-select */
+th.sel-all,td.sel-cb{width:40px;padding-right:0!important}
+.sel-all input,.sel-cb input{width:18px;height:18px;accent-color:var(--g);cursor:pointer;margin:0;vertical-align:middle}
+.tbl tbody tr.picked{background:var(--mist)!important}
+.pcard{position:relative}.pcard.picked{border-color:var(--g);box-shadow:0 0 0 2px var(--glow)}
+.sel-cb.pc{position:absolute;z-index:3;top:8px;left:8px;width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.95);border:1px solid var(--line2);display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .12s}
+.pcard:hover .sel-cb.pc,.pcard.picked .sel-cb.pc,.pgrid:has(.picked) .sel-cb.pc{opacity:1}
+@media(hover:none){.sel-cb.pc{opacity:1}}
+.pcard .sel-cb.pc~.ph .pcat{left:44px}
+.selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;z-index:58;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);padding:8px 8px 8px 16px;border-radius:16px;background:#15221c;color:#fff;box-shadow:0 18px 40px -14px rgba(0,0,0,.55);animation:toastIn .2s ease-out}
+.selbar b{margin-right:6px;font-size:13.5px;white-space:nowrap}
+.selbar .btn{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.14);color:#fff;box-shadow:none}
+.selbar .btn:hover{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.3)}
+.selbar .btn.danger{background:#e5482f;border-color:#e5482f;color:#fff}.selbar .btn.danger:hover{background:#cf3b23;color:#fff}
+:root[data-theme=dark] .selbar{background:#e8efeb;color:#101a16}:root[data-theme=dark] .selbar .btn{background:rgba(0,0,0,.06);border-color:rgba(0,0,0,.12);color:#101a16}
+@media(max-width:900px){.selbar{bottom:calc(var(--tab) + 12px + env(safe-area-inset-bottom));left:10px;right:10px;transform:none;max-width:none}
+  .stack td.sel-cb{position:absolute;right:12px;top:12px;padding:0!important;width:auto}.stack td.sel-cb::before{display:none}.stack tbody tr{position:relative}}

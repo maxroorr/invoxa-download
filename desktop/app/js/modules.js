@@ -33,6 +33,7 @@ function partyList(v, kind) {
     let n = 0; for (const r of rows.slice(1)) { const o = {}; for (const [k, i] of Object.entries(ix)) if (i >= 0) o[k] = (r[i] || '').trim(); if (!o.name) continue; if (IX.S[kind].some(c => c.name.toLowerCase() === o.name.toLowerCase())) continue; IX.save(kind, o, true); n++; }
     IX.Store.emit(kind); IX.toast(`Imported ${n} ${isC ? 'Customers' : 'Suppliers'}`); draw(); };
   IX.onData = draw; draw();
+  IX.selectable(v, { kind, one: isC ? 'Customer' : 'Supplier', many: isC ? 'Customers' : 'Suppliers', extra: isC ? [{ k: 'cat', l: 'Set Group', fn: ids => moveCat('customers', ids) }] : [] });
 }
 IX.route('customers', v => partyList(v, 'customers'));
 IX.route('suppliers', v => partyList(v, 'suppliers'));
@@ -113,6 +114,14 @@ IX.manageCategories = (kind = 'products', onDone) => {
 /* a category dropdown's "+ New" option turns it into a text box */
 document.addEventListener('change', e => { const sel = e.target.closest('select[data-catsel]'); if (!sel || sel.value !== '__new') return;
   const inp = document.createElement('input'); inp.className = 'in'; inp.dataset.k = sel.dataset.k; inp.placeholder = 'New Category Name'; sel.replaceWith(inp); inp.focus(); });
+/* bulk: move selected records to a category / group */
+function moveCat(kind, ids) { return new Promise(done => {
+  const K = CAT_KIND[kind]; const list = IX.catList(kind);
+  const m = IX.modal({ title: kind === 'customers' ? 'Set Customer Group' : 'Change Category', body: `<p class="muted" style="margin:0 0 12px">${ids.length} Selected</p><div class="f"><label>${kind === 'customers' ? 'Group' : 'Category'}</label><input class="in" id="mvCat" list="mvCatL" placeholder="Choose Or Type A New One"><datalist id="mvCatL">${list.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>`, foot: '<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>Apply</button>' });
+  m.querySelector('[data-c]').onclick = () => { m.close(); done(); };
+  m.querySelector('[data-ok]').onclick = () => { const c = m.querySelector('#mvCat').value.trim(); if (!c) return; const st = IX.S.settings; st[K.list] = st[K.list] || []; if (!st[K.list].includes(c)) { st[K.list].push(c); IX.save('settings', st, true); }
+    for (const id of ids) { const x = IX.get(K.col, id); if (x) { x[K.field] = c; IX.save(K.col, x, true); } } IX.Store.emit(K.col); m.close(); IX.toast(`${ids.length} Moved To ${c}`); done(); };
+}); }
 /* ================= CATEGORIES PAGE ================= */
 IX.route('categories', v => {
   let kind = (location.hash.split('-')[1] || 'products'); if (!CAT_KIND[kind]) kind = 'products';
@@ -201,6 +210,7 @@ IX.route('products', v => {
       const ex = IX.S.products.find(p => p.name.toLowerCase() === o.name.toLowerCase()); if (ex) { Object.assign(ex, { ...o, opening: ex.opening }); IX.save('products', ex, true); } else IX.save('products', o, true); n++; }
     IX.Store.emit('products'); IX.toast(`Imported ${n} Products`); draw(); };
   IX.onData = draw; draw();
+  IX.selectable(v, { kind: 'products', one: 'Product', many: 'Products', extra: [{ k: 'cat', l: 'Change Category', fn: ids => moveCat('products', ids) }] });
 });
 
 IX.editProduct = (id, preset = {}, after) => {
@@ -292,6 +302,7 @@ IX.route('expenses', v => {
   v.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) IX.editExpense(tr.dataset.id); });
   $('#exp', v).onclick = () => IX.saveFile(`Expenses-${IX.today()}.csv`, IX.toCSV([['Date', 'Category', 'Payee', 'Method', 'Amount', 'Tax', 'Paid By', 'Note'], ...IX.S.expenses.map(x => [x.date, x.category, x.payee, x.method, x.amount, x.tax || 0, x.paidBy || '', x.note || ''])]), 'text/csv');
   IX.onData = draw; draw();
+  IX.selectable(v, { kind: 'expenses', one: 'Expense', many: 'Expenses', extra: [{ k: 'cat', l: 'Change Category', fn: ids => moveCat('expenses', ids) }] });
 });
 IX.editExpense = (id) => {
   const s = IX.S.settings; const x = id ? IX.clone(IX.get('expenses', id)) : { date: IX.today(), category: s.expenseCats[0], amount: '', method: s.payMethods[0] };

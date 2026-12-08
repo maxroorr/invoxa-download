@@ -224,4 +224,54 @@ IX.palette = () => {
 IX.emptyArt = () => `<svg class="big" viewBox="0 0 120 120"><ellipse cx="60" cy="108" rx="34" ry="6" fill="var(--line)"/><g transform="rotate(-8 60 60)"><rect x="32" y="18" width="56" height="74" rx="8" fill="var(--card2)" stroke="var(--line2)"/></g><rect x="34" y="16" width="56" height="74" rx="8" fill="var(--card)" stroke="var(--line2)"/><rect x="42" y="28" width="26" height="5" rx="2.5" fill="var(--g)"/><rect x="42" y="40" width="40" height="4" rx="2" fill="var(--line2)"/><rect x="42" y="50" width="34" height="4" rx="2" fill="var(--line2)"/><rect x="42" y="60" width="40" height="4" rx="2" fill="var(--line2)"/><rect x="56" y="74" width="26" height="7" rx="3.5" fill="var(--mist)" stroke="var(--g)"/></svg>`;
 IX.empty = (title, text, btn) => `<div class="empty">${IX.emptyArt()}<h3>${esc(title)}</h3><p>${esc(text)}</p>${btn || ''}</div>`;
 IX.pill = s => `<span class="pill ${s}">${esc(IX.statusLabel(s))}</span>`;
+
+/* ---------- Tick-to-select + bulk actions for any list (tables and product cards) ---------- */
+IX.removeMany = (kind, ids) => {
+  const set = new Set(ids); const gone = IX.S[kind].filter(x => set.has(x.id)); if (!gone.length) return [];
+  IX.S[kind] = IX.S[kind].filter(x => !set.has(x.id)); IX.bump();
+  for (const o of gone) IX.Store.queue(kind, o, true); IX.Store.saveLocal(); IX.Store.emit(kind); return gone;
+};
+IX.selectable = (v, cfg) => {
+  const host = $(cfg.root || '#lst', v); if (!host) return; const sel = new Set(); let bar = null;
+  const label = n => `${n} ${n === 1 ? cfg.one : cfg.many}`;
+  const ids = () => $$('tr[data-id],.pcard[data-id]', host).map(r => r.dataset.id);
+  const paint = () => {
+    for (const r of $$('tr[data-id],.pcard[data-id]', host)) { const on = sel.has(r.dataset.id); r.classList.toggle('picked', on); const cb = r.querySelector('.sel-cb input'); if (cb) cb.checked = on; }
+    const all = $('.sel-all input', host); if (all) { const n = ids().length; all.checked = n > 0 && ids().every(i => sel.has(i)); all.indeterminate = sel.size > 0 && !all.checked; }
+    if (!sel.size) { bar && bar.remove(); bar = null; return; }
+    if (!bar) { bar = document.createElement('div'); bar.className = 'selbar'; document.body.appendChild(bar);
+      bar.onclick = async e => { const b = e.target.closest('[data-sa]'); if (!b) return; const k = b.dataset.sa; const list = [...sel];
+        if (k === 'clear') { sel.clear(); return paint(); }
+        if (k === 'all') { ids().forEach(i => sel.add(i)); return paint(); }
+        if (k === 'del') {
+          if (!(await IX.confirm(`Delete ${label(list.length)}?`, 'They Will Be Removed From This Device And Your Cloud Backup. You Can Undo Right After.', 'Delete'))) return;
+          const gone = IX.removeMany(cfg.kind, list); sel.clear(); paint(); undoToast(gone); return; }
+        const ex = (cfg.extra || []).find(x => x.k === k); if (ex) { await ex.fn(list); sel.clear(); paint(); } }; }
+    bar.innerHTML = `<b>${label(sel.size)} Selected</b><button class="btn sm" data-sa="all">Select All</button>${(cfg.extra || []).map(x => `<button class="btn sm" data-sa="${x.k}">${esc(x.l)}</button>`).join('')}<button class="btn sm danger" data-sa="del"><svg class="i"><use href="#i-trash"/></svg><span>Delete</span></button><button class="btn sm ghost" data-sa="clear" aria-label="Clear Selection"><svg class="i"><use href="#i-x"/></svg></button>`;
+  };
+  const undoToast = gone => {
+    const box = $('#toasts'); box.innerHTML = ''; const el = document.createElement('div'); el.className = 'toast';
+    el.innerHTML = `<span class="ti"><svg class="i"><use href="#i-trash"/></svg></span><div>${esc(label(gone.length))} Deleted</div><button class="btn sm" style="margin-left:8px;min-height:28px;background:transparent;color:#5fe3a8;border-color:rgba(255,255,255,.25);box-shadow:none">Undo</button>`;
+    box.appendChild(el); clearTimeout(IX._tt);
+    el.querySelector('button').onclick = () => { for (const o of gone) { delete o.deleted; IX.save(cfg.kind, o, true); } IX.Store.emit(cfg.kind); el.remove(); IX.toast('Restored'); };
+    IX._tt = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 220); }, 7000);
+  };
+  const inject = () => {
+    const tbl = $('table', host);
+    if (tbl && !$('.sel-all', tbl)) { const hr = $('thead tr', tbl); if (hr) { const th = document.createElement('th'); th.className = 'sel-all'; th.innerHTML = '<input type="checkbox" aria-label="Select All">'; hr.prepend(th); }
+      for (const r of $$('tbody tr[data-id]', tbl)) { const td = document.createElement('td'); td.className = 'sel-cb'; td.dataset.l = 'Select'; td.innerHTML = '<input type="checkbox" aria-label="Select">'; r.prepend(td); } }
+    for (const c of $$('.pcard[data-id]', host)) if (!$('.sel-cb', c)) { const s = document.createElement('label'); s.className = 'sel-cb pc'; s.innerHTML = '<input type="checkbox" aria-label="Select">'; c.prepend(s); }
+    for (const id of [...sel]) if (!IX.get(cfg.kind, id)) sel.delete(id);
+    paint();
+  };
+  host.addEventListener('click', e => {
+    const cb = e.target.closest('.sel-cb'); const all = e.target.closest('.sel-all');
+    if (!cb && !all) return; e.stopPropagation();
+    if (all) { const on = $('input', all).checked; ids().forEach(i => on ? sel.add(i) : sel.delete(i)); return paint(); }
+    if (e.target.tagName !== 'INPUT') { e.preventDefault(); const inp = $('input', cb); inp.checked = !inp.checked; }
+    const id = cb.closest('[data-id]').dataset.id; $('input', cb).checked ? sel.add(id) : sel.delete(id); paint();
+  }, true);
+  new MutationObserver(() => inject()).observe(host, { childList: true }); inject();
+  const leave = () => { bar && bar.remove(); window.removeEventListener('hashchange', leave); }; window.addEventListener('hashchange', leave);
+};
 }

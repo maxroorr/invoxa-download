@@ -55,6 +55,11 @@ function docList(v, types, opt) {
   $('#csv', v).onclick = () => { const list = rows(); IX.saveFile(`${opt.title.replace(/\s/g, '-')}-${IX.today()}.csv`, IX.toCSV([['Type', 'Number', 'Party', 'Date', 'Due', 'Status', 'Subtotal', 'Discount', 'Tax', 'Total', 'Paid', 'Balance'], ...list.map(d => { const c = IX.calc(d); return [T[d.type].label, d.number, IX.party(d).name, d.date, d.due || '', IX.statusLabel(IX.status(d)), IX.round(c.gross), IX.round(c.discount), IX.round(c.tax), IX.round(c.total), IX.round(c.paid), IX.round(c.due)]; })]), 'text/csv'); };
   IX.onData = draw;
   draw();
+  IX.selectable(v, { kind: 'docs', one: 'Document', many: 'Documents', extra: [
+    { k: 'paid', l: 'Mark As Paid', fn: async ids => { let n = 0; for (const id of ids) { const d = IX.get('docs', id); if (!d || !IX.DOC_TYPES[d.type]?.pay || d.void) continue; const c = IX.calc(d); if (c.due <= 0.004) continue;
+        d.payments = d.payments || []; d.payments.push({ id: IX.uid('p'), date: IX.today(), amount: IX.round(c.due, 4), method: 'Cash', ref: 'Bulk' }); IX.save('docs', d, true); n++; } IX.Store.emit('docs'); IX.toast(n ? `${n} Marked As Paid` : 'Nothing Left To Pay'); } },
+    { k: 'csv', l: 'Export', fn: async ids => { const list = ids.map(i => IX.get('docs', i)).filter(Boolean); IX.saveFile(`Selected-${IX.today()}.csv`, IX.toCSV([['Type', 'Number', 'Party', 'Date', 'Due', 'Status', 'Total', 'Paid', 'Balance'], ...list.map(d => { const c = IX.calc(d); return [IX.DOC_TYPES[d.type]?.name || d.type, d.number, IX.party(d).name, d.date, d.due || '', IX.statusLabel(IX.status(d)), c.total, c.paid, c.due]; })])); } }
+  ] });
 }
 function quickMenu(btn, id) {
   const d = IX.get('docs', id); if (!d) return; const t = T[d.type];
