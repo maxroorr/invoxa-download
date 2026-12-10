@@ -50,7 +50,9 @@ function createWindow() {
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { dailyBackup(); createWindow(); setupUpdates(); });
+/* Encrypted DNS (DNS-over-HTTPS) so INVOXA Cloud stays reachable on networks whose DNS blocks or breaks our domain; falls back to normal DNS */
+function secureDns() { try { app.configureHostResolver({ enableBuiltInResolver: true, secureDnsMode: 'automatic', secureDnsServers: ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query'] }); } catch (e) {} }
+app.whenReady().then(() => { secureDns(); dailyBackup(); createWindow(); setupUpdates(); });
 
 /* ---- automatic updates: downloads new versions from the INVOXA download page in the background ---- */
 let autoUpdater = null; try { ({ autoUpdater } = require('electron-updater')); } catch (e) {}

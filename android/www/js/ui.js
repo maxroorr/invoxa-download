@@ -165,7 +165,7 @@ const NAV = [
   ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
   ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
   ['Insights', [['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']]],
-  ...(window.INVOXA_BUILD ? [['Account', [['account', 'Plan & Account', 'star']]]] : [])
+  ...(window.INVOXA_BUILD ? [['Account', [['account', 'Plan & Account', 'star'], ['support', 'Help & Support', 'mail']]]] : [])
 ];
 IX.buildNav = () => {
   $('#nav').innerHTML = NAV.map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
