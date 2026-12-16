@@ -320,7 +320,10 @@ function openEditor(doc, isNew) {
     m.close(); IX.sfx('ok');
     if (IX.status(saved) === 'paid' && T[saved.type].pay) { IX.confetti(); IX.sfx('cash'); }
     IX.toast(`${T[saved.type].label} ${saved.number} Saved`);
-    if (mode === 'print') IX.printDoc(saved, 'a4'); else if (mode === 'thermal') IX.printDoc(saved, 'thermal'); else if (mode === 'pdf') IX.pdfDoc(saved);
+    if (mode === 'print') await IX.printDoc(saved, 'a4'); else if (mode === 'thermal') await IX.printDoc(saved, 'thermal');
+    if (IX.autoPDF && mode !== 'draft' && IX.S.settings.printers?.autoPdf !== false) { const p = await IX.autoPDF(saved); if (p && mode === 'pdf') { IX.toast('PDF Saved In Your PDF Folder'); IX.viewDoc(saved.id); return; } }
+    if (mode === 'print' || mode === 'thermal') return;
+    if (mode === 'pdf') IX.pdfDoc(saved);
     else if (s.auto.printAfterSave && mode === 'save') IX.printDoc(saved, saved.type === 'receipt' || s.thermal.autoPrint ? 'thermal' : 'a4');
     else IX.viewDoc(saved.id);
   };
@@ -469,9 +472,10 @@ IX.route('payments', v => {
 
 /* ================= PRINT / PDF ================= */
 IX.printDoc = async (d, kind = 'a4') => {
+  if (kind === 'a4' && IX.receiptOnlyTarget && await IX.receiptOnlyTarget()) kind = 'thermal'; // only a receipt printer is set up
   const html = kind === 'thermal' ? IX.thermalHTML(d) : IX.paperHTML(d);
   const copies = kind === 'thermal' ? Math.max(1, num(IX.S.settings.thermal.copies)) : 1;
-  const r = await IX.printHTML(copies > 1 ? Array(copies).fill(html).join('<div style="page-break-after:always"></div>') : html, kind);
+  const r = IX.native ? await IX.printHTML(html, kind, copies) : await IX.printHTML(copies > 1 ? Array(copies).fill(html).join('<div style="page-break-after:always"></div>') : html, kind);
   if (r === null) { IX.toast('Direct Printing Works In The Installed App — Saving A Print-Ready PDF Instead.'); await IX.pdfDoc(d, kind); }
   if (r !== false && IX.S.settings.auto.markSentOnPrint) { d.sentAt = Date.now(); IX.save('docs', d, true); }
 };
@@ -561,6 +565,7 @@ IX.route('pos', v => {
     if (cust) d.partySnap = { name: cust.name, phone: cust.phone };
     const saved = IX.save('docs', d); IX.sfx('cash'); IX.confetti(); IX.toast(`Sale ${saved.number} Completed`);
     if (v.querySelector('#pauto').checked) await IX.printDoc(saved, 'thermal'); else IX.viewDoc(saved.id);
+    if (IX.autoPDF) IX.autoPDF(saved);
     cart = []; cust = null; v.querySelector('#pcust').value = ''; v.querySelector('#pt').value = ''; drawCart(); grid(); pq.focus();
   };
   grid(); drawCart();

@@ -103,6 +103,7 @@ const css = `
 .thermal .lg{font-size:1.35em;font-weight:700}
 .thermal hr{border:0;border-top:1px dashed #000;margin:5px 0}
 .thermal hr.s{border-top-style:solid}
+.thermal.raster{font-weight:600;-webkit-font-smoothing:none}.thermal.raster b,.thermal.raster .b,.thermal.raster .lg{font-weight:800}.thermal.raster hr{border-top-width:2px}
 .thermal table{width:100%;border-collapse:collapse}
 .thermal td{vertical-align:top;padding:1px 0}
 .thermal .r{text-align:right;white-space:nowrap}

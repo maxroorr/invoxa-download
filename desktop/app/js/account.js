@@ -199,11 +199,11 @@ function authScreen(mode = 'signin') {
 /* ---------------- plans & checkout ---------------- */
 const rs = n => 'Rs ' + Number(n || 0).toLocaleString('en-US');
 function planCards(current) {
-  const P = A.plans || {}; const rate = A.cfg?.usdt?.rate || 280;
+  const P = A.plans || {}; const rate = A.cfg?.usdt?.rate || 280; const STORE = !!window.INVOXA_BUILD?.store;
   const card = (k, tag, feats, hot) => { const p = P[k]; if (!p) return ''; const usd = Math.ceil(p.pkr / rate * 100) / 100;
     return `<div class="pl ${hot ? 'hot' : ''} ${current === k ? 'cur' : ''}">${tag ? `<span class="pl-tag">${tag}</span>` : ''}<h3>${esc(p.name)}</h3>
       <div class="pl-price">${p.official ? `<s>${rs(p.official)}</s>` : ''}<b>${rs(p.pkr)}</b><span>${k === 'monthly' ? '/ Month' : k === 'yearly' ? '/ Year' : 'One Time'}</span></div>
-      <div class="pl-usd">≈ ${usd} USDT</div><ul>${feats.map(f => `<li>${f}</li>`).join('')}</ul>
+      ${STORE ? '' : `<div class="pl-usd">≈ ${usd} USDT</div>`}<ul>${feats.map(f => `<li>${f}</li>`).join('')}</ul>
       <button class="btn ${hot ? 'primary' : ''} pl-buy" data-plan="${k}">${current === k ? 'Renew' : 'Choose ' + esc(p.name)}</button></div>`; };
   return `<div class="plans">
     ${card('monthly', P.monthly?.official ? 'Launch Price' : '', [`${P.monthly?.systems || 1} System (PC)`, 'All Features Unlocked', 'Phone & Web Access', 'Cloud Sync & Backup', 'Email Support'])}
@@ -243,7 +243,7 @@ function limitScreen(r) {
 
 /* checkout modal: USDT (automatic) or Pakistan manual */
 async function checkout(plan) {
-  const P = A.plans; const usdtOn = A.cfg?.usdt?.enabled; let extra = 0;
+  const P = A.plans; const STORE = !!window.INVOXA_BUILD?.store; const usdtOn = !STORE && A.cfg?.usdt?.enabled; let extra = 0;
   let coupon = null;
   const base = () => plan === 'extra' ? extra * P.yearly.extraSystemPkr : P[plan].pkr + (plan === 'yearly' ? extra * P.yearly.extraSystemPkr : 0);
   const price = () => coupon ? coupon.price : base();
@@ -252,7 +252,7 @@ async function checkout(plan) {
     <div class="row" style="margin-bottom:6px;flex-wrap:nowrap"><input class="in grow" id="cpC" placeholder="Have A Coupon Code?" style="text-transform:uppercase"><button class="btn" id="cpA"><span>Apply</span></button></div><p class="dim" id="cpM" style="margin:0 0 6px;font-size:13px"></p>
     <div class="co-total"><span>Total</span><b id="cTot"></b></div>
     <div class="co-methods">
-      <button class="co-m" data-m="usdt" ${usdtOn ? '' : 'disabled'}><b>USDT (BEP20)</b><small>${usdtOn ? 'International · Activates Automatically' : 'Not Available Right Now'}</small></button>
+      ${STORE ? '' : `<button class="co-m" data-m="usdt" ${usdtOn ? '' : 'disabled'}><b>USDT (BEP20)</b><small>${usdtOn ? 'International · Activates Automatically' : 'Not Available Right Now'}</small></button>`}
       <button class="co-m" data-m="manual"><b>Pakistan Payment</b><small>JazzCash · Easypaisa · Bank · Approved By Our Team</small></button></div>
     <div id="cBody"></div>` });
   const upd = () => { const e2 = Math.max(plan === 'extra' ? 1 : 0, parseInt(m.querySelector('#cx')?.value || 0) || 0); if (e2 !== extra && coupon) { coupon = null; m.querySelector('#cpM').textContent = 'Extra Systems Changed — Apply The Coupon Again.'; } extra = e2;

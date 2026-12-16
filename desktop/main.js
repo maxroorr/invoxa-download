@@ -57,7 +57,7 @@ app.whenReady().then(() => { secureDns(); dailyBackup(); createWindow(); setupUp
 /* ---- automatic updates: downloads new versions from the INVOXA download page in the background ---- */
 let autoUpdater = null; try { ({ autoUpdater } = require('electron-updater')); } catch (e) {}
 function setupUpdates() {
-  if (!autoUpdater || !app.isPackaged) return;
+  if (!autoUpdater || !app.isPackaged || process.windowsStore) return;
   autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('update-downloaded', info => { if (win && !win.isDestroyed()) win.webContents.send('update:ready', info && info.version); });
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
@@ -130,16 +130,81 @@ ipcMain.handle('print:run', (e, o) => new Promise(res => {
   else if (o.pageSize) opts.pageSize = o.pageSize;
   win.webContents.print(opts, (ok, reason) => res({ ok, reason: reason || '' }));
 }));
+/* ---- direct ESC/POS printing: bytes go straight to the Windows print queue as a RAW job ----
+   No page size is involved, so the driver can never feed the whole roll; the receipt ends where its commands end. */
+const RAW_PS = `param([string]$Printer, [string]$File)
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class InvoxaRaw {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public class DOCINFO { public string pDocName; public string pOutputFile; public string pDataType; }
+  [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool OpenPrinter(string n, out IntPtr h, IntPtr d);
+  [DllImport("winspool.drv", SetLastError = true)] public static extern bool ClosePrinter(IntPtr h);
+  [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)] public static extern int StartDocPrinter(IntPtr h, int level, [In] DOCINFO di);
+  [DllImport("winspool.drv", SetLastError = true)] public static extern bool EndDocPrinter(IntPtr h);
+  [DllImport("winspool.drv", SetLastError = true)] public static extern bool StartPagePrinter(IntPtr h);
+  [DllImport("winspool.drv", SetLastError = true)] public static extern bool EndPagePrinter(IntPtr h);
+  [DllImport("winspool.drv", SetLastError = true)] public static extern bool WritePrinter(IntPtr h, byte[] b, int n, out int w);
+  public static string Send(string printer, byte[] bytes) {
+    IntPtr h;
+    if (!OpenPrinter(printer, out h, IntPtr.Zero)) return "Could Not Open Printer (Error " + Marshal.GetLastWin32Error() + ")";
+    try {
+      var di = new DOCINFO { pDocName = "INVOXA Receipt", pDataType = "RAW" };
+      if (StartDocPrinter(h, 1, di) == 0) return "Printer Refused The Job (Error " + Marshal.GetLastWin32Error() + ")";
+      StartPagePrinter(h); int w; bool ok = WritePrinter(h, bytes, bytes.Length, out w); EndPagePrinter(h); EndDocPrinter(h);
+      if (!ok || w != bytes.Length) return "Only " + w + " Of " + bytes.Length + " Bytes Were Sent";
+      return "OK";
+    } finally { ClosePrinter(h); }
+  }
+}
+"@
+[Console]::Out.Write([InvoxaRaw]::Send($Printer, [IO.File]::ReadAllBytes($File)))
+`;
+ipcMain.handle('print:raw', async (e, o) => {
+  try {
+    if (process.platform !== 'win32') return { ok: false, reason: 'Direct Printing Works On Windows' };
+    let printer = o.deviceName;
+    if (!printer) { const list = await win.webContents.getPrintersAsync(); printer = (list.find(p => p.isDefault) || {}).name; }
+    if (!printer) return { ok: false, reason: 'No Printer Selected' };
+    const dir = path.join(os.tmpdir(), 'invoxa-print'); fs.mkdirSync(dir, { recursive: true });
+    const ps = path.join(dir, 'rawprint.ps1'); if (!fs.existsSync(ps) || fs.readFileSync(ps, 'utf8') !== RAW_PS) fs.writeFileSync(ps, RAW_PS, 'utf8');
+    const bin = path.join(dir, `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.bin`);
+    fs.writeFileSync(bin, Buffer.from(o.data, 'base64'));
+    const { execFile } = require('child_process');
+    const out = await new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps, printer, bin], { windowsHide: true, timeout: 30000 }, (err, so, se) => res(err ? (String(se || err.message).trim() || 'Printing Failed') : String(so).trim())));
+    try { fs.unlinkSync(bin); } catch (_) {}
+    return out === 'OK' ? { ok: true, printer } : { ok: false, reason: out.split('\n').pop().slice(0, 200) };
+  } catch (x) { return { ok: false, reason: String(x && x.message || x) }; }
+});
+const PDF_DEFAULT_DIR = () => path.join(app.getPath('documents'), 'INVOXA', 'PDF Copies');
+const safeName = (v) => String(v || '').replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Document';
+ipcMain.handle('pdf:defaultDir', () => PDF_DEFAULT_DIR());
+ipcMain.handle('pdf:pickDir', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose Where INVOXA Saves PDF Copies', properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle('pdf:openDir', (e, dir) => { const d = dir && path.isAbsolute(dir) ? dir : PDF_DEFAULT_DIR(); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); return true; });
 ipcMain.handle('print:pdf', async (e, o) => {
   try {
     const opts = { printBackground: true, margins: { marginType: 'none' }, preferCSSPageSize: true };
     if (o.widthMM && o.heightMM) opts.pageSize = { width: o.widthMM / 25.4, height: o.heightMM / 25.4 };
     else if (o.pageSize) opts.pageSize = o.pageSize;
     const buf = await win.webContents.printToPDF(opts);
-    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), o.name || 'Document.pdf'), filters: [{ name: 'PDF Document', extensions: ['pdf'] }] });
-    if (r.canceled || !r.filePath) return { ok: false };
-    fs.writeFileSync(r.filePath, buf);
-    if (o.open) shell.openPath(r.filePath);
-    return { ok: true, path: r.filePath };
+    let file;
+    if (o.auto) {
+      // automatic copy: straight into the chosen folder, no dialog, never overwrites a different document
+      const base = o.baseDir && path.isAbsolute(o.baseDir) ? o.baseDir : PDF_DEFAULT_DIR();
+      const sub = String(o.subdir || '').split(/[\\/]/).map(safeName).filter(Boolean);
+      const dir = path.join(base, ...sub); fs.mkdirSync(dir, { recursive: true });
+      file = path.join(dir, safeName(String(o.name || 'Document').replace(/\.pdf$/i, '')) + '.pdf');
+    } else {
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), o.name || 'Document.pdf'), filters: [{ name: 'PDF Document', extensions: ['pdf'] }] });
+      if (r.canceled || !r.filePath) return { ok: false };
+      file = r.filePath;
+    }
+    fs.writeFileSync(file, buf);
+    if (o.open) shell.openPath(file);
+    return { ok: true, path: file };
   } catch (x) { return { ok: false, error: String(x && x.message || x) }; }
 });
