@@ -68,6 +68,7 @@ ipcMain.handle('win:max', () => { if (!win) return false; if (win.isFullScreen()
 ipcMain.handle('win:fullToggle', () => { if (!win) return false; win.setFullScreen(!win.isFullScreen()); return win.isFullScreen(); });
 ipcMain.handle('win:isFull', () => !!(win && win.isFullScreen()));
 ipcMain.handle('win:close', () => { win && win.close(); return true; });
+ipcMain.handle('update:check', async () => { if (!autoUpdater || !app.isPackaged || process.windowsStore) return { ok: false, store: !!process.windowsStore }; try { const r = await autoUpdater.checkForUpdates(); return { ok: true, version: r && r.updateInfo && r.updateInfo.version }; } catch (e) { return { ok: false, error: String(e && e.message || e) }; } });
 ipcMain.handle('update:install', () => { if (autoUpdater) setImmediate(() => autoUpdater.quitAndInstall(true, true)); return true; });
 app.on('window-all-closed', () => app.quit());
 

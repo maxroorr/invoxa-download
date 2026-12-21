@@ -179,11 +179,13 @@ const PANES = {
     $('#wipe', el).onclick = async () => { if (await IX.confirm('Erase All Business Data?', 'Every document, contact, product and expense will be deleted permanently. Download a backup first if unsure.', 'Erase Everything')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id)); IX.saveSettings({ sample: false }); IX.toast('All Data Erased'); IX.render(); } };
   },
   about(el) {
-    el.innerHTML = `<div class="hero" style="min-height:240px;grid-template-columns:minmax(0,1fr) 180px"><div><h1>INVOXA Invoice Studio</h1><p>Free, Advanced Invoicing, POS, Stock And Reports — Built And Maintained By NEXORA LLC.</p>
+    el.innerHTML = `<div id="updCard"></div>
+      <div class="hero" style="min-height:240px;grid-template-columns:minmax(0,1fr) 180px"><div><h1>INVOXA Invoice Studio</h1><p>Free, Advanced Invoicing, POS, Stock And Reports — Built And Maintained By NEXORA LLC.</p>
       <div class="actions"><a class="btn primary" href="https://www.linkedin.com/company/nexorallc-official" target="_blank" rel="noopener">NEXORA LLC On LinkedIn</a><a class="btn" href="https://www.nexorallc.co" target="_blank" rel="noopener">www.nexorallc.co</a></div></div>
       <svg viewBox="0 0 120 120" style="width:160px;animation:float 5s ease-in-out infinite;filter:drop-shadow(0 20px 40px rgba(0,0,0,.5))"><use href="#ix-mark"/></svg></div>
       ${card('What’s Inside', `<div class="fg c2" style="font-size:14px">${['9 Document Types: Invoice, Quotation, Proforma, Sales Receipt, Credit Note, Delivery Note, Purchase Order, Purchase Bill, Purchase Return', '6 Print Templates + Thermal 58/80/Custom mm With Auto Page Height', 'Quick POS With Barcode Scanning And Auto-Print', 'Live Stock From Every Sale, Purchase And Return', 'Recurring Invoices And Repeating Expenses', '16 Reports With PDF And CSV Export', 'WhatsApp Sharing And Overdue Reminders', 'Private Cloud Sync, Backup, PIN Lock'].map(x => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><svg class="i" style="color:var(--g2)"><use href="#i-check"/></svg><span>${x}</span></div>`).join('')}</div>`)}
       ${card('Keyboard Shortcuts', `<div class="fg c2" style="font-size:14px">${[['Ctrl K', 'Search & Commands'], ['Alt N', 'New Invoice'], ['Alt Q', 'New Quotation'], ['Alt C', 'New Customer'], ['Alt P', 'New Product'], ['Alt E', 'New Expense'], ['Ctrl S', 'Save In Editor'], ['Esc', 'Close Window']].map(([k, l]) => `<div class="row"><kbd>${k}</kbd><span>${l}</span></div>`).join('')}</div>`)}`;
+    IX.paintUpdateCard(el.querySelector('#updCard'));
   }
 };
 
@@ -230,3 +232,39 @@ IX.loadSample = () => {
   IX.Store.emit('all');
 };
 }
+
+
+/* ---------- version & updates ---------- */
+const vnum = v => String(v || '0').split('.').map(n => parseInt(n, 10) || 0);
+IX.vNewer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+/* asks the server which version is currently released; the web build, installer and APK are always released together */
+IX.latestVersion = async () => { const b = window.INVOXA_BUILD || {}; const r = await fetch((b.api || '') + '/app/js/config.js?_=' + Date.now(), { cache: 'no-store' }); const m = /"version"\s*:\s*"([\d.]+)"/.exec(await r.text()); return m ? m[1] : null; };
+IX.checkUpdate = async (silent) => {
+  const b = window.INVOXA_BUILD || {}, N = window.native; const cur = b.version || '';
+  let latest = null; try { latest = await IX.latestVersion(); } catch (e) {}
+  const res = { cur, latest, newer: !!(latest && cur && IX.vNewer(latest, cur)), err: !latest };
+  IX.updInfo = res; try { localStorage.setItem('invoxa.updchk', String(Date.now())); } catch (e) {}
+  if (res.newer && N && N.checkUpdate && !b.store) N.checkUpdate().catch(() => {});   /* installer build: downloads in the background, banner then offers Restart */
+  const vt = document.getElementById('verTxt'); if (vt) vt.textContent = 'INVOXA Invoice Studio' + (cur ? ' v' + cur : '') + (res.newer ? ' · Update Available' : '');
+  if (res.newer && silent) IX.toast('INVOXA ' + latest + ' Is Available — Open Settings › About To Update.');
+  return res;
+};
+IX.paintUpdateCard = (host) => {
+  if (!host) return; const b = window.INVOXA_BUILD || {}, N = window.native; const esc = IX.esc;
+  const plat = b.store ? 'Microsoft Store' : b.platform === 'desktop' ? 'Windows App' : b.platform === 'mobile' ? 'Android App' : 'Web App';
+  const draw = (u, busy) => {
+    const newer = u && u.newer; const msg = busy ? 'Checking…' : !u ? 'Not Checked Yet' : u.err ? 'Could Not Reach The Update Server — Check Your Internet.' : newer ? 'Version ' + u.latest + ' Is Available' : 'You Have The Latest Version';
+    const act = !newer ? '' : b.store ? '<button class="btn primary" id="uOpen">Update In Microsoft Store</button>' : b.platform === 'desktop' ? '<span class="dim" style="font-size:13px">Downloading In The Background — A Restart Button Will Appear.</span>' : b.platform === 'mobile' ? '<button class="btn primary" id="uApk">Download New APK</button>' : '<button class="btn primary" id="uReload">Update Now</button>';
+    host.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="card-h"><div><h3>Version & Updates</h3><div class="dim" style="font-size:13px;margin-top:4px">${esc(msg)}</div></div><div class="row" style="gap:8px"><button class="btn" id="uChk" ${busy ? 'disabled' : ''}><svg class="i"><use href="#i-repeat"/></svg>Check For Updates</button>${act}</div></div>
+      <div class="sum-box"><div><span class="muted">Installed Version</span><b>INVOXA ${esc(b.version || '—')}</b></div><div><span class="muted">Running As</span><span>${esc(plat)}</span></div><div><span class="muted">Latest Version</span><span>${u && u.latest ? esc(u.latest) : '—'}</span></div></div></div>`;
+    host.querySelector('#uChk').onclick = async () => { draw(IX.updInfo, true); const r = await IX.checkUpdate(false); draw(r); if (!r.err && !r.newer) IX.toast('You Already Have The Latest Version'); };
+    host.querySelector('#uOpen')?.addEventListener('click', () => N.openExternal('https://apps.microsoft.com/detail/9NL3PJ4JSH2D'));
+    host.querySelector('#uApk')?.addEventListener('click', () => window.open('https://github.com/maxroorr/invoxa-download/releases/latest/download/INVOXA-Android.apk', '_blank'));
+    host.querySelector('#uReload')?.addEventListener('click', () => { try { caches && caches.keys().then(k => k.forEach(x => caches.delete(x))); } catch (e) {} location.reload(); });
+  };
+  draw(IX.updInfo); IX.checkUpdate(false).then(r => host.isConnected && draw(r));
+};
+/* quiet background check shortly after start, at most twice a day */
+setTimeout(() => { try { const last = +localStorage.getItem('invoxa.updchk') || 0; if (Date.now() - last > 12 * 3600e3) IX.checkUpdate(true); else IX.checkUpdate(false); } catch (e) {} }, 20000);
+
+{ const vt = document.getElementById('verTxt'); if (vt) { vt.style.cursor = 'pointer'; vt.title = 'Version & Updates'; vt.onclick = () => { IX.openSettingsTab('about'); IX.go('settings'); }; } }
