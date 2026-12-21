@@ -1,0 +1,65 @@
+name: Build Microsoft Store Package
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['store-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Use the Microsoft Store build of the app files
+        shell: pwsh
+        run: |
+          Remove-Item desktop/app -Recurse -Force -ErrorAction SilentlyContinue
+          Copy-Item store-app desktop/app -Recurse
+      - name: Install desktop packages
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build StoreBridge.exe (Microsoft Store purchases)
+        run: dotnet publish desktop/storebridge/StoreBridge.csproj -c Release -o desktop/storebridge-bin
+      - name: StoreBridge smoke test (outside a package it must answer with JSON)
+        shell: pwsh
+        run: |
+          Start-Process -FilePath desktop\storebridge-bin\StoreBridge.exe -ArgumentList "licenses","--out","$PWD\bridge_test.json" -Wait
+          $j = Get-Content bridge_test.json -Raw; Write-Host $j
+          if (-not ($j | ConvertFrom-Json)) { throw "StoreBridge did not answer" }
+      - name: Build MSIX
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $cfg = $pkg.build
+          $cfg | Add-Member -NotePropertyName extraResources -NotePropertyValue @(@{ from = 'storebridge-bin/StoreBridge.exe'; to = 'StoreBridge.exe' }) -Force
+          $cfg | ConvertTo-Json -Depth 20 | Set-Content builder-store.json -Encoding utf8
+          npx electron-builder --win appx --x64 --publish never --config builder-store.json
+      - name: Check StoreBridge is inside the package
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem desktop/dist -Filter *.appx | Select-Object -First 1
+          Copy-Item $f.FullName pkg.zip; Expand-Archive pkg.zip -DestinationPath unpacked -Force
+          $b = Get-ChildItem unpacked -Recurse -Filter StoreBridge.exe | Select-Object -First 1
+          if (-not $b) { throw "StoreBridge.exe missing from package" }
+          Write-Host "Found: $($b.FullName.Replace((Resolve-Path unpacked).Path,''))  $($b.Length) bytes"
+      - name: Show package
+        shell: pwsh
+        run: Get-ChildItem desktop/dist -Filter *.appx* | Format-Table Name, Length
+      - name: Publish release asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Get-Content desktop/package.json | ConvertFrom-Json).version
+          $f = Get-ChildItem desktop/dist -Filter *.appx | Select-Object -First 1
+          Copy-Item $f.FullName "INVOXA-Invoice-Studio-$v.msix"
+          gh release delete "store-v$v" --yes --cleanup-tag 2>$null
+          gh release create "store-v$v" "INVOXA-Invoice-Studio-$v.msix" --title "INVOXA $v (Microsoft Store)" --notes "MSIX package for the Microsoft Store (with Microsoft Store purchases)." --target $env:GITHUB_SHA
