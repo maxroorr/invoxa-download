@@ -16,7 +16,7 @@ if (N) {
     const mark = v => document.documentElement.classList.toggle('fullscr', !!v);
     N.onFull && N.onFull(mark); N.winIsFull && N.winIsFull().then(mark);
   }
-  const { $, esc } = IX;
+  const { $, $$, esc } = IX;
 
   /* ---- storage: one JSON file in the app's data folder (+ daily auto-backups in Documents\INVOXA\Backups) ---- */
   const Store = IX.Store;
@@ -35,7 +35,7 @@ if (N) {
   };
   Store.saveLocal = function () {
     clearTimeout(this._lt);
-    this._lt = setTimeout(async () => { const ok = await N.saveData(JSON.stringify(IX.S)); if (!ok) IX.toast('Could Not Save To Disk — Check Free Space.', 'err'); }, 250);
+    this._lt = setTimeout(async () => { const ok = await N.saveData(JSON.stringify(IX.S)); if (!ok) IX.toast('Could Not Save To Disk — Check Free Space.', 'err'); }, 700);
   };
   window.addEventListener('beforeunload', () => { try { N.saveData(JSON.stringify(IX.S)); } catch (e) {} });
 
@@ -169,11 +169,15 @@ if (N) {
     return !def || def === pc.thermal;
   };
 
+  /* warm up in the background: printer list and receipt engine are ready before the first Print click */
+  setTimeout(() => { try { N.printers().then(l => { printerList = l; }).catch(() => {}); IX.need('h2c').catch(() => {}); } catch (e) {} }, 2500);
+
   /* ---- Settings → Printers & PC ---- */
   IX.SETTINGS_TABS.splice(4, 0, ['printers', 'Printers & PC']);
   IX.SETTINGS_PANES.printers = async (el) => {
     const s = IX.S.settings; s.printers = s.printers || {}; const pc = s.printers;
     el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="card-h"><div><h3>Printers</h3><div class="dim" style="font-size:13px;margin-top:4px">Pick A Printer Once — INVOXA Prints Straight To It Without Asking.</div></div><button class="btn sm" id="pref">Refresh List</button></div>
+      <div class="f" style="margin-bottom:14px"><label>Default Print Format <span class="dim" style="font-weight:500">(What The Print Button Uses — No Switching Needed)</span></label><div class="seg" id="pdk"><button data-k="thermal">Thermal Receipt</button><button data-k="a4">A4 Invoice</button></div></div>
       <div class="fg c2"><div class="f"><label>Thermal Receipt Printer</label><select class="in" id="pth"></select></div><div class="f"><label>A4 / Document Printer</label><select class="in" id="pa4"></select></div>
       <div class="f"><label>Receipt Print Method</label><select class="in" id="pmode"><option value="escpos">Direct ESC/POS (Recommended For POS-58 / POS-80)</option><option value="driver">Windows Printer Driver</option></select></div><div class="f"><label>&nbsp;</label><label class="switch"><input type="checkbox" id="pcut">Cut Paper After Each Receipt</label></div>
       <label class="switch"><input type="checkbox" id="pdrw">Open Cash Drawer After Each Receipt</label><span></span>
@@ -205,6 +209,8 @@ if (N) {
     $('#pmode', el).value = pc.thermalMode === 'driver' ? 'driver' : 'escpos'; $('#pcut', el).checked = s.thermal.autoCut !== false; $('#pdrw', el).checked = !!s.thermal.drawer; $('#sth', el).closest('label').hidden = $('#pmode', el).value !== 'driver';
     $('#sth', el).checked = pc.silentThermal !== false; $('#sa4', el).checked = pc.silentA4 !== false;
     ['#pth', '#pa4', '#sth', '#sa4', '#pmode', '#pcut', '#pdrw'].forEach(id => $(id, el).onchange = save);
+    { const paintK = () => $$('#pdk button', el).forEach(b => b.classList.toggle('on', b.dataset.k === IX.defaultPrintKind())); paintK();
+      $('#pdk', el).onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; pc.defaultKind = b.dataset.k; IX.save('settings', s, true); paintK(); IX.toast('Print Button Now Uses ' + (b.dataset.k === 'thermal' ? 'Thermal Receipt' : 'A4 Invoice')); }; }
     $('#pref', el).onclick = fill;
     $('#odata', el).onclick = () => N.openFolder('data'); $('#obak', el).onclick = () => N.openFolder('backups');
     const demo = (type) => { const d = IX.S.docs.slice().reverse().find(x => x.type === type || (type === 'receipt' && x.type === 'invoice')); return d; };

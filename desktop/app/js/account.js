@@ -108,6 +108,8 @@ async function backgroundRefresh(skipLicence) {
     await apiReady;
     try { const pub = await api('/api/public'); A.cfg = pub; A.plans = pub.plans; ST.cfg = pub; if (!ST.pub) ST.pub = pub.publicKey; persist(); showAnnouncement(pub.maintenance ? { id: 'mt-' + pub.maintenance.length, text: pub.maintenance, tone: 'warn' } : pub.announcement); } catch (e) { if (e.offline) { refreshing = false; IX.setSync && IX.setSync('local'); return; } }
     try { A.me = await api('/api/me'); ST.me = A.me; persist(); if (A.me.user.role === 'admin') addAdminNav(); } catch (e) {}
+    // Store build: keep Microsoft Store subscriptions in step (renewals / cancellations) — at most every 12 hours
+    if (window.INVOXA_BUILD?.store && N && N.storeKeys && (!ST.msSync || Date.now() - ST.msSync > 432e5)) { ST.msSync = Date.now(); persist(); try { const r = await storeSync(true); if (r && r.activated) skipLicence = false; } catch (e) {} }
     if (!skipLicence) await recheck();
     A.offline = false;
   } finally { refreshing = false; }
@@ -218,7 +220,7 @@ function planScreen(expired) {
     el.onclick = async e => {
       const b = e.target.closest('.pl-buy'); if (b) { await checkout(b.dataset.plan); }
       if (e.target.id === 'acOut') { e.preventDefault(); await signOut(true); resolve(); }
-      if (e.target.id === 'acRe') { e.preventDefault(); resolve(); }
+      if (e.target.id === 'acRe') { e.preventDefault(); try { await storeSync(true); } catch (x) {} resolve(); }
     };
     A._planResolve = resolve;
   });
@@ -253,6 +255,7 @@ async function checkout(plan) {
     <div class="co-total"><span>Total</span><b id="cTot"></b></div>
     <div class="co-methods">
       ${STORE ? '' : `<button class="co-m" data-m="usdt" ${usdtOn ? '' : 'disabled'}><b>USDT (BEP20)</b><small>${usdtOn ? 'International · Activates Automatically' : 'Not Available Right Now'}</small></button>`}
+      ${STORE && STORE_IDS[plan] ? `<button class="co-m" data-m="store"><b>Microsoft Store</b><small>Pay With Your Microsoft Account · Activates Automatically</small></button>` : ''}
       <button class="co-m" data-m="manual"><b>Pakistan Payment</b><small>JazzCash · Easypaisa · Bank · Approved By Our Team</small></button></div>
     <div id="cBody"></div>` });
   const upd = () => { const e2 = Math.max(plan === 'extra' ? 1 : 0, parseInt(m.querySelector('#cx')?.value || 0) || 0); if (e2 !== extra && coupon) { coupon = null; m.querySelector('#cpM').textContent = 'Extra Systems Changed — Apply The Coupon Again.'; } extra = e2;
@@ -264,13 +267,38 @@ async function checkout(plan) {
   m.querySelector('.co-methods').onclick = async e => {
     const b = e.target.closest('.co-m'); if (!b || b.disabled) return;
     $$('.co-m', m).forEach(x => x.classList.toggle('on', x === b));
-    const body = m.querySelector('#cBody'); body.innerHTML = '<p class="dim">Creating Your Order…</p>';
+    const body = m.querySelector('#cBody');
+    if (b.dataset.m === 'store') return storeBuy(plan, body, m);
+    body.innerHTML = '<p class="dim">Creating Your Order…</p>';
     try {
       const r = await api('/api/orders', { method: 'POST', body: { plan, method: b.dataset.m, extraSystems: extra, coupon: coupon ? coupon.code : '' } });
       if (r.paid) return paid(m);
       if (b.dataset.m === 'usdt') usdtView(body, r.order, m); else manualView(body, r, m);
     } catch (x) { body.innerHTML = `<p class="ac-err">${esc(x.message)}</p>`; }
   };
+}
+/* ---------------- Microsoft Store purchases (Store build) ---------------- */
+const STORE_IDS = { monthly: '9P80NCKCZ0W4', yearly: '9MT1KXPC6V6Z', lifetime: '9PK9ZW6ZPPFH' };
+async function storeSync(quiet) {
+  if (!(N && N.storeKeys) || !window.INVOXA_BUILD?.store) return null;
+  const t = await api('/api/store/tickets', { method: 'POST', body: {} });
+  const k = await N.storeKeys(t);
+  if (!k || !k.ok) { if (!quiet) throw new Error(k?.message || 'The Microsoft Store Did Not Answer — Please Try Again'); return null; }
+  return api('/api/store/verify', { method: 'POST', body: { collections_key: k.collections_key, purchase_key: k.purchase_key } });
+}
+A.storeSync = storeSync;
+async function storeBuy(plan, el, m) {
+  el.innerHTML = `<div class="co-wait"><span class="spin"></span><span>Opening The Microsoft Store…</span></div><p class="dim" style="margin-top:10px">Complete the payment in the Microsoft Store window. Coupons apply to Pakistan Payment only. Store prices are shown in your local currency and may differ slightly.</p>`;
+  try {
+    const r = await N.storeBuy(STORE_IDS[plan]);
+    if (!r || !r.ok) throw new Error(r?.message || 'The Purchase Did Not Complete');
+    if (r.status === 'NotPurchased') { el.innerHTML = '<p class="dim">The Purchase Was Cancelled. You Can Try Again Anytime.</p>'; return; }
+    el.innerHTML = `<div class="co-wait"><span class="spin"></span><span>Activating Your Plan…</span></div>`;
+    let v = null;
+    for (let i = 0; i < 6; i++) { v = await storeSync(false); if (v && (v.activated || v.plan === 'lifetime')) break; await new Promise(res => setTimeout(res, 5000)); }
+    if (v && (v.activated || v.plan)) return paid(m);
+    el.innerHTML = `<p class="ac-err">Payment received by Microsoft, but it is still processing. INVOXA will activate your plan automatically within a few minutes — or tap “Restore Microsoft Store Purchase” on the Plan &amp; Account page.</p>`;
+  } catch (x) { el.innerHTML = `<p class="ac-err">${esc(x.message)}</p>`; }
 }
 function usdtView(el, o, m) {
   const qr = window.QRious ? new QRious({ value: o.wallet, size: 220, level: 'M' }).toDataURL() : '';
@@ -358,7 +386,7 @@ IX.route && IX.route('account', async v => {
     <div class="card kpi"><div class="lbl">Current Plan</div><div class="val">${esc(o.planName)}</div><div class="chg">${o.plan === 'lifetime' ? 'Never Expires' : o.active ? (days + ' Days Left · Ends ' + IX.fmtD(new Date(o.expires).toISOString().slice(0, 10))) : 'Ended'}</div></div>
     <div class="card kpi"><div class="lbl">Systems (PCs)</div><div class="val">${o.systems.used} / ${o.systems.allowed}</div><div class="chg">Phones & Browsers Are Free</div></div>
     <div class="card kpi"><div class="lbl">Business</div><div class="val" style="font-size:22px">${esc(o.name)}</div><div class="chg">${owner ? 'You Are The Owner' : 'Shared By ' + esc(o.owner?.email || '')}</div></div></div>
-   ${owner && !(o.plan === 'lifetime' && o.active) ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>${o.active && o.plan !== 'trial' ? 'Renew Or Upgrade' : 'Choose A Plan'}</h3>${o.plan === 'yearly' && o.active ? '<button class="btn sm" id="acX">Add Extra System</button>' : ''}</div>${planCards(o.plan)}</div>` : ''}
+   ${owner && !(o.plan === 'lifetime' && o.active) ? `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>${o.active && o.plan !== 'trial' ? 'Renew Or Upgrade' : 'Choose A Plan'}</h3><div class="row" style="gap:8px">${window.INVOXA_BUILD?.store ? '<button class="btn sm" id="acMS">Restore Microsoft Store Purchase</button>' : ''}${o.plan === 'yearly' && o.active ? '<button class="btn sm" id="acX">Add Extra System</button>' : ''}</div></div>${planCards(o.plan)}</div>` : ''}
    <div class="grid g2">
     <div class="card"><div class="card-h"><h3>Systems & Devices</h3></div>${o.devices.map(d => `<div class="ac-row"><div><b>${esc(d.name)}</b> <span class="tag">${esc(d.platform === 'desktop' ? 'PC' : d.platform === 'mobile' ? 'Phone' : 'Web')}</span><small>${esc(d.os)} · Last Used ${new Date(d.last_seen).toLocaleString()}</small></div>${owner || d.user_id === me.user.id ? `<button class="btn sm danger" data-rm="${esc(d.id)}">Remove</button>` : ''}</div>`).join('') || '<p class="dim">No Systems Yet.</p>'}</div>
     <div class="card"><div class="card-h"><h3>Team Members</h3></div>${owner ? `<div class="row" style="flex-wrap:nowrap;margin-bottom:10px"><input class="in sm" id="tmE" type="email" placeholder="Member Email"><button class="btn sm primary" id="tmA">Give Access</button></div><p class="dim" style="font-size:13px;margin-top:0">Members sign in with their own email and work on this business. Their PCs count towards your systems.</p>` : ''}
@@ -371,6 +399,7 @@ IX.route && IX.route('account', async v => {
   v.onclick = async e => {
     const b = e.target.closest('.pl-buy'); if (b) await checkout(b.dataset.plan);
     if (e.target.id === 'acX') await checkout('extra');
+    if (e.target.id === 'acMS') { e.target.disabled = true; try { const r = await storeSync(false); IX.toast(r && r.activated ? 'Microsoft Store Purchase Restored — Plan Active' : (r?.message || 'No INVOXA Purchase Found On This Microsoft Account'), r && r.activated ? 'ok' : 'err'); if (r && r.activated) setTimeout(() => location.reload(), 1500); } catch (x) { IX.toast(x.message, 'err'); } e.target.disabled = false; }
     const rm = e.target.closest('[data-rm]'); if (rm && await IX.confirm('Remove This System?', 'It will need to sign in again to use INVOXA.', 'Remove')) { try { await api('/api/devices/' + rm.dataset.rm, { method: 'DELETE' }); IX.toast('System Removed'); IX.render(); } catch (x) { IX.toast(x.message, 'err'); } }
     const tm = e.target.closest('[data-tm]'); if (tm && await IX.confirm('Remove Team Member?', 'They lose access to this business and their systems are signed out.', 'Remove')) { try { await api('/api/team/' + tm.dataset.tm, { method: 'DELETE' }); IX.toast('Member Removed'); IX.render(); } catch (x) { IX.toast(x.message, 'err'); } }
     if (e.target.id === 'tmA') { try { await api('/api/team', { method: 'POST', body: { email: $('#tmE').value } }); IX.toast('Access Given — We Emailed Them'); IX.render(); } catch (x) { IX.toast(x.message, 'err'); } }
@@ -380,7 +409,7 @@ IX.route && IX.route('account', async v => {
 
 /* ---------------- cloud sync: owner, team, phone and web share one business ---------------- */
 const Sync = A.Sync = { dirty: new Map(), timer: 0, pulling: false };
-const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses'];
+const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses', 'investors'];
 /* the list of changes waiting to sync is kept on disk, so work done offline is sent the next time the internet is there */
 const QKEY = () => 'invoxa.syncq.' + (ST.org || '');
 const saveQ = () => { try { localStorage.setItem(QKEY(), JSON.stringify([...Sync.dirty.values()].map(c => ({ kind: c.kind, id: c.id, deleted: c.deleted })))); } catch (e) {} };

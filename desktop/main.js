@@ -161,6 +161,28 @@ public static class InvoxaRaw {
 "@
 [Console]::Out.Write([InvoxaRaw]::Send($Printer, [IO.File]::ReadAllBytes($File)))
 `;
+/* ---- Microsoft Store purchases (Store build only): StoreBridge.exe shares the package's Store identity ---- */
+function storeBridge(args, timeoutMs = 120000) {
+  return new Promise((resolve) => {
+    if (!process.windowsStore) return resolve({ ok: false, message: 'Microsoft Store Purchases Work In The Store Version Of INVOXA' });
+    const exe = path.join(process.resourcesPath, 'StoreBridge.exe');
+    if (!fs.existsSync(exe)) return resolve({ ok: false, message: 'Store Bridge Is Missing — Please Reinstall INVOXA From The Microsoft Store' });
+    const out = path.join(os.tmpdir(), 'invoxa-store-' + process.pid + '-' + Date.now() + '.json');
+    require('child_process').execFile(exe, [...args, '--out', out], { windowsHide: true, timeout: timeoutMs }, () => {
+      try { const j = JSON.parse(fs.readFileSync(out, 'utf8')); fs.rmSync(out, { force: true }); resolve(j); }
+      catch (e) { resolve({ ok: false, message: 'The Microsoft Store Did Not Answer — Please Try Again' }); }
+    });
+  });
+}
+ipcMain.handle('store:available', () => !!process.windowsStore);
+ipcMain.handle('store:products', () => storeBridge(['products']));
+ipcMain.handle('store:licenses', () => storeBridge(['licenses']));
+ipcMain.handle('store:buy', (e, storeId) => {
+  let hwnd = '0';
+  try { const b = win.getNativeWindowHandle(); hwnd = (b.length >= 8 ? b.readBigUInt64LE(0) : BigInt(b.readUInt32LE(0))).toString(); } catch (x) {}
+  return storeBridge(['buy', String(storeId || '').replace(/[^A-Z0-9]/gi, '').slice(0, 12), hwnd], 15 * 60000);
+});
+ipcMain.handle('store:keys', (e, t) => storeBridge(['keys', String(t.collections_ticket || ''), String(t.purchase_ticket || ''), String(t.user_ref || '').replace(/[^A-Za-z0-9_-]/g, '')]));
 ipcMain.handle('print:raw', async (e, o) => {
   try {
     if (process.platform !== 'win32') return { ok: false, reason: 'Direct Printing Works On Windows' };

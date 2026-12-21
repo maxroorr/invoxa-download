@@ -5,7 +5,7 @@ const T = IX.DOC_TYPES;
 
 /* ================= LISTS ================= */
 function docList(v, types, opt) {
-  let filter = opt.filter || 'all', q = '', range = 'all'; let sort = (IX.S.settings.listSort || 'date:desc');
+  let filter = opt.filter || 'all', q = '', range = 'all', limit = 120; let sort = (IX.S.settings.listSort || 'date:desc');
   v.innerHTML = `<div class="page-h"><div><h1>${esc(opt.title)}</h1><p>${esc(opt.sub)}</p></div>
     <div class="row">${opt.buttons}</div></div>
     <div class="row" style="margin-bottom:14px"><div class="seg" id="fseg"></div><div class="grow"></div>
@@ -17,7 +17,7 @@ function docList(v, types, opt) {
   const segs = opt.segs;
   const seg = $('#fseg', v); seg.innerHTML = segs.map(([k, l]) => `<button data-k="${k}" class="${k === filter ? 'on' : ''}">${l}</button>`).join('');
   seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; filter = b.dataset.k; $$('button', seg).forEach(x => x.classList.toggle('on', x === b)); draw(); IX.sfx('tap'); };
-  $('#q', v).oninput = e => { q = e.target.value.toLowerCase(); draw(); };
+  let qt0; $('#q', v).oninput = e => { clearTimeout(qt0); qt0 = setTimeout(() => { q = e.target.value.toLowerCase(); limit = 120; draw(); }, 140); };
   $('#rng', v).onchange = e => { range = e.target.value; draw(); };
   const setSort = k => { sort = k; $('#srt', v).value = k; IX.S.settings.listSort = k; IX.save('settings', IX.S.settings, true); draw(); };
   $('#srt', v).value = sort; if (!$('#srt', v).value) { sort = 'date:desc'; $('#srt', v).value = sort; }
@@ -41,10 +41,11 @@ function docList(v, types, opt) {
       `<div class="card kpi tilt ${i === 3 ? 'coral' : ''}"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-${ic}"/></svg></span>${l}</div><div class="val money" data-count="${n}">${esc(IX.money(n))}</div></div>`).join('');
     IX.countUp($('#sum', v));
     $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr>${[['num', 'Number'], ['party', opt.party || 'Customer'], ['date', 'Date'], ['due', 'Due'], ['', 'Status'], ['total', 'Total', 'r'], ['bal', 'Balance', 'r']].map(([k, l, c]) => { const [sk, sd] = sort.split(':'); return k ? `<th class="sortable ${c || ''} ${sk === k ? 'on' : ''}" data-sort="${k}">${esc(l)}<span class="sa">${sk === k ? (sd === 'asc' ? '▲' : '▼') : '↕'}</span></th>` : `<th>${esc(l)}</th>`; }).join('')}<th></th></tr></thead><tbody>
-      ${list.slice(0, 400).map(d => { const c = IX.calc(d); const st = IX.status(d); return `<tr class="click" data-id="${d.id}"><td><b>${esc(d.number)}</b>${types.length > 1 ? `<br><span class="tag">${esc(T[d.type].label)}</span>` : ''}${d.recurring?.active ? ' <span class="tag">Recurring</span>' : ''}</td><td>${esc(IX.party(d).name || '—')}</td><td>${esc(IX.fmtD(d.date, 'DD MMM YYYY'))}</td><td>${d.due ? esc(IX.fmtD(d.due, 'DD MMM YYYY')) : '—'}</td><td>${IX.pill(st)}</td><td class="r money">${esc(IX.money(c.total))}</td><td class="r money">${T[d.type].pay ? esc(IX.money(c.due)) : '—'}</td>
+      ${list.slice(0, limit).map(d => { const c = IX.calc(d); const st = IX.status(d); return `<tr class="click" data-id="${d.id}"><td><b>${esc(d.number)}</b>${types.length > 1 ? `<br><span class="tag">${esc(T[d.type].label)}</span>` : ''}${d.recurring?.active ? ' <span class="tag">Recurring</span>' : ''}</td><td>${esc(IX.party(d).name || '—')}</td><td>${esc(IX.fmtD(d.date, 'DD MMM YYYY'))}</td><td>${d.due ? esc(IX.fmtD(d.due, 'DD MMM YYYY')) : '—'}</td><td>${IX.pill(st)}</td><td class="r money">${esc(IX.money(c.total))}</td><td class="r money">${T[d.type].pay ? esc(IX.money(c.due)) : '—'}</td>
         <td class="r"><button class="btn sm ghost" data-quick="${d.id}" aria-label="Quick Actions"><svg class="i"><use href="#i-dots"/></svg></button></td></tr>`; }).join('')}
-      </tbody></table></div>${list.length > 400 ? '<p class="dim">Showing The Latest 400 — Use Search Or Date Range To Narrow.</p>' : ''}`
+      </tbody></table></div>`
       : IX.empty(opt.emptyT, opt.emptyX, `<button class="btn primary" data-new="${types[0]}"><svg class="i"><use href="#i-plus"/></svg>Create ${esc(T[types[0]].label)}</button>`);
+    if (list.length > limit) IX.lazyMore($('#lst', v), list.length, limit, () => { limit += 150; draw(); });
   };
   v.addEventListener('click', e => {
     const th = e.target.closest('th[data-sort]'); if (th) { const k = th.dataset.sort; const [sk, sd] = sort.split(':'); setSort(k + ':' + (sk === k ? (sd === 'asc' ? 'desc' : 'asc') : (['party', 'due', 'num'].includes(k) ? 'asc' : 'desc'))); return; }
@@ -63,7 +64,7 @@ function docList(v, types, opt) {
 }
 function quickMenu(btn, id) {
   const d = IX.get('docs', id); if (!d) return; const t = T[d.type];
-  const acts = [['View', () => IX.viewDoc(id)], ['Edit', () => IX.editDoc(id)], ['Print A4', () => IX.printDoc(d, 'a4')], ['Print Thermal', () => IX.printDoc(d, 'thermal')], ['Download PDF', () => IX.pdfDoc(d)]];
+  const acts = [['View', () => IX.viewDoc(id)], ['Edit', () => IX.editDoc(id)], ['Print (Default)', () => IX.printDoc(d)], ['Print A4', () => IX.printDoc(d, 'a4')], ['Print Thermal', () => IX.printDoc(d, 'thermal')], ['Download PDF', () => IX.pdfDoc(d)]];
   if (t.pay && IX.calc(d).due > 0) acts.splice(2, 0, ['Record Payment', () => IX.payModal(d)]);
   acts.push(['Duplicate', () => IX.duplicate(d)]);
   const m = IX.modal({ title: d.number, body: `<div style="display:grid;gap:6px">${acts.map((a, i) => `<button class="btn" data-i="${i}" style="justify-content:flex-start">${esc(a[0])}</button>`).join('')}</div>` });
@@ -186,7 +187,7 @@ function openEditor(doc, isNew) {
     </div></div>`,
     foot: `<span class="grow dim" id="eHint" style="align-self:center;font-size:13px">Ctrl+S Saves · Live Preview Updates As You Type</span>
       <button class="btn" data-a="draft">Save Draft</button><button class="btn" data-a="pdf"><svg class="i"><use href="#i-pdf"/></svg>Save & PDF</button>
-      <button class="btn" data-a="thermal"><svg class="i"><use href="#i-receipt"/></svg>Save & Thermal</button><button class="btn" data-a="print"><svg class="i"><use href="#i-print"/></svg>Save & Print</button>
+      <button class="btn" data-a="${IX.defaultPrintKind() === 'thermal' ? 'print' : 'thermal'}"><svg class="i"><use href="#i-${IX.defaultPrintKind() === 'thermal' ? 'print' : 'receipt'}"/></svg>Save & ${IX.defaultPrintKind() === 'thermal' ? 'A4' : 'Thermal'}</button><button class="btn" data-a="dprint"><svg class="i"><use href="#i-${IX.defaultPrintKind() === 'thermal' ? 'receipt' : 'print'}"/></svg>Save & Print (${IX.defaultPrintKind() === 'thermal' ? 'Thermal' : 'A4'})</button>
       <button class="btn primary" data-a="save"><svg class="i"><use href="#i-check"/></svg>Save</button>`,
     onClose: () => { document.removeEventListener('keydown', ks); ro.disconnect(); }
   });
@@ -320,11 +321,11 @@ function openEditor(doc, isNew) {
     m.close(); IX.sfx('ok');
     if (IX.status(saved) === 'paid' && T[saved.type].pay) { IX.confetti(); IX.sfx('cash'); }
     IX.toast(`${T[saved.type].label} ${saved.number} Saved`);
-    if (mode === 'print') await IX.printDoc(saved, 'a4'); else if (mode === 'thermal') await IX.printDoc(saved, 'thermal');
-    if (IX.autoPDF && mode !== 'draft' && IX.S.settings.printers?.autoPdf !== false) { const p = await IX.autoPDF(saved); if (p && mode === 'pdf') { IX.toast('PDF Saved In Your PDF Folder'); IX.viewDoc(saved.id); return; } }
-    if (mode === 'print' || mode === 'thermal') return;
+    if (mode === 'print') await IX.printDoc(saved, 'a4'); else if (mode === 'thermal') await IX.printDoc(saved, 'thermal'); else if (mode === 'dprint') await IX.printDoc(saved, IX.defaultPrintKind());
+    if (IX.autoPDF && mode !== 'draft' && IX.S.settings.printers?.autoPdf !== false) { if (mode === 'pdf') { const p = await IX.autoPDF(saved); if (p) { IX.toast('PDF Saved In Your PDF Folder'); IX.viewDoc(saved.id); return; } } else setTimeout(() => IX.autoPDF(saved), 400); /* PDF copy is made in the background, saving never waits for it */ }
+    if (mode === 'print' || mode === 'thermal' || mode === 'dprint') return;
     if (mode === 'pdf') IX.pdfDoc(saved);
-    else if (s.auto.printAfterSave && mode === 'save') IX.printDoc(saved, saved.type === 'receipt' || s.thermal.autoPrint ? 'thermal' : 'a4');
+    else if (s.auto.printAfterSave && mode === 'save') IX.printDoc(saved, IX.defaultPrintKind());
     else IX.viewDoc(saved.id);
   };
   m.querySelector('.modal-f').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) doSave(b.dataset.a); });
@@ -384,6 +385,7 @@ IX.viewDoc = (id) => {
           <div class="sum-box" style="margin-top:10px"><div><span class="muted">Total</span><span class="money">${esc(IX.money(c.total))}</span></div>${t.pay ? `<div><span class="muted">Paid</span><span class="money">${esc(IX.money(c.paid))}</span></div>` : ''}${t.sale ? `<div><span class="muted">Profit</span><span class="money">${esc(IX.money(c.profit))}</span></div>` : ''}${d.due ? `<div><span class="muted">Due</span><span>${esc(IX.fmtD(d.due))}</span></div>` : ''}</div>
           ${t.pay ? `<div class="meter" style="height:8px;margin-top:12px"><i style="width:${c.total ? Math.min(100, c.paid / c.total * 100) : 0}%"></i></div>` : ''}</div>
         <div class="card"><h3 style="margin-bottom:10px">Print & Share</h3><div style="display:grid;gap:8px">
+          <button class="btn primary" data-a="dprint"><svg class="i"><use href="#i-print"/></svg>Print (${IX.defaultPrintKind() === 'thermal' ? 'Thermal' : 'A4'})</button>
           <button class="btn" data-a="print"><svg class="i"><use href="#i-print"/></svg>Print A4</button>
           <button class="btn" data-a="thermal"><svg class="i"><use href="#i-receipt"/></svg>Print Thermal (${IX.thermalWidthMM()}mm)</button>
           <button class="btn" data-a="pdf"><svg class="i"><use href="#i-pdf"/></svg>Download PDF</button>
@@ -418,6 +420,7 @@ IX.viewDoc = (id) => {
     if (a === 'close') close();
     else if (a === 'edit') { close(); IX.editDoc(id); }
     else if (a === 'pay') IX.payModal(d);
+    else if (a === 'dprint') IX.printDoc(d, IX.defaultPrintKind());
     else if (a === 'print') IX.printDoc(d, 'a4');
     else if (a === 'thermal') IX.printDoc(d, 'thermal');
     else if (a === 'pdf') IX.pdfDoc(d);
@@ -471,7 +474,10 @@ IX.route('payments', v => {
 });
 
 /* ================= PRINT / PDF ================= */
-IX.printDoc = async (d, kind = 'a4') => {
+/* the format the Print button uses (Settings → Printers): thermal receipt or A4 — no switching needed */
+IX.defaultPrintKind = () => { const pc = IX.S.settings.printers || {}; return pc.defaultKind === 'thermal' || pc.defaultKind === 'a4' ? pc.defaultKind : (pc.thermal ? 'thermal' : 'a4'); };
+IX.printDoc = async (d, kind) => {
+  if (kind === 'default' || !kind) kind = IX.defaultPrintKind();
   if (kind === 'a4' && IX.receiptOnlyTarget && await IX.receiptOnlyTarget()) kind = 'thermal'; // only a receipt printer is set up
   const html = kind === 'thermal' ? IX.thermalHTML(d) : IX.paperHTML(d);
   const copies = kind === 'thermal' ? Math.max(1, num(IX.S.settings.thermal.copies)) : 1;
@@ -525,12 +531,12 @@ IX.route('pos', v => {
     </div></div>`;
   if (innerWidth < 900) v.querySelector('#posG').style.gridTemplateColumns = 'minmax(0,1fr)';
   const sm = IX.stockMap();
-  const pcnt = {}; for (const p of IX.S.products) { const c = p.category || 'General'; pcnt[c] = (pcnt[c] || 0) + 1; }
+  const pcnt = IX.catCounts('products'); let plimit = 60;
   v.querySelector('#pcat').innerHTML = IX.catChips('products', cat, pcnt);
-  v.querySelector('#pcat').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; $$('#pcat .chip', v).forEach(x => x.classList.toggle('on', x === b)); grid(); };
-  const grid = () => { const list = IX.S.products.filter(p => (cat === 'All' || (p.category || 'General') === cat) && (!q || (p.name + ' ' + (p.sku || '') + ' ' + (p.barcode || '')).toLowerCase().includes(q)));
-    v.querySelector('#pgrid').innerHTML = list.map(p => { const st = sm.get(p.id) || 0; return `<div class="card pcard tilt" data-p="${p.id}"><div class="ph" style="height:84px">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ini" style="--pc:${IX.catColor(p.category || 'General')}">${esc(p.name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '#')}</span>`}${p.service ? '' : `<span class="stock pill ${st <= (p.low ?? s.lowStock) ? 'overdue' : 'paid'}">${IX.fmtN(st, 0)}</span>`}</div><div class="pb"><b style="font-size:14px">${esc(p.name)}</b><div class="money" style="color:var(--g2);font-weight:600">${esc(IX.money(p.price))}</div></div></div>`; }).join('') || IX.empty('No Products', 'Add Products In Products & Stock To Sell Them Here.', '<a class="btn primary" href="#products">Add Products</a>');
-    IX.tilt(v.querySelector('#pgrid')); };
+  v.querySelector('#pcat').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; cat = b.dataset.cat; plimit = 60; $$('#pcat .chip', v).forEach(x => x.classList.toggle('on', x === b)); grid(); };
+  const grid = () => { const all = IX.S.products.filter(p => (cat === 'All' || IX.pcats(p).includes(cat)) && (!q || (p.name + ' ' + (p.sku || '') + ' ' + (p.barcode || '')).toLowerCase().includes(q)));
+    const list = all.slice(0, plimit); v.querySelector('#pgrid').innerHTML = list.map(p => { const st = sm.get(p.id) || 0; return `<div class="card pcard tilt" data-p="${p.id}"><div class="ph" style="height:84px">${p.img ? `<img src="${p.img}" alt="">` : `<span class="ini" style="--pc:${IX.catColor(p.category || 'General')}">${esc(p.name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '#')}</span>`}${p.service ? '' : `<span class="stock pill ${st <= (p.low ?? s.lowStock) ? 'overdue' : 'paid'}">${IX.fmtN(st, 0)}</span>`}</div><div class="pb"><b style="font-size:14px">${esc(p.name)}</b><div class="money" style="color:var(--g2);font-weight:600">${esc(IX.money(p.price))}</div></div></div>`; }).join('') || IX.empty('No Products', 'Add Products In Products & Stock To Sell Them Here.', '<a class="btn primary" href="#products">Add Products</a>');
+    IX.lazyMore(v.querySelector('#pgrid'), all.length, list.length, () => { plimit += 90; grid(); }); };
   const add = (p) => { const ex = cart.find(i => i.pid === p.id); if (ex) ex.qty++; else cart.push({ id: IX.uid('l'), pid: p.id, name: p.name, unit: p.unit || 'Pcs', price: num(p.price), cost: num(p.cost), qty: 1, disc: 0, discType: 'pct', tax: p.tax || s.defaultTax, sku: p.sku || '' }); drawCart(); IX.sfx('tap'); };
   const docOf = () => ({ type: 'receipt', items: cart, discount: 0, discType: 'pct', shipping: 0, fees: [], payments: [], partyId: cust ? cust.id : '', date: IX.today(), number: IX.nextNumber('receipt'), tendered: num(v.querySelector('#pt').value) });
   const drawCart = () => {
@@ -554,7 +560,7 @@ IX.route('pos', v => {
   v.querySelector('#pauto').onchange = e => IX.saveSettings({ thermal: { autoPrint: e.target.checked } });
   IX.autocomplete(v.querySelector('#pcust'), qq => IX.S.customers.filter(c => !qq || c.name.toLowerCase().includes(qq) || (c.phone || '').includes(qq)).map(c => ({ label: c.name, hint: c.phone || '', c })), it => { cust = it.c; v.querySelector('#pcust').value = it.c.name; });
   const pq = v.querySelector('#pq');
-  pq.oninput = e => { q = e.target.value.toLowerCase(); grid(); };
+  pq.oninput = e => { q = e.target.value.toLowerCase(); plimit = 60; grid(); };
   pq.onkeydown = e => { if (e.key !== 'Enter') return; const code = pq.value.trim().toLowerCase(); const p = IX.S.products.find(x => [x.barcode, x.sku].some(c => c && String(c).toLowerCase() === code)) || (IX.S.products.filter(x => x.name.toLowerCase().includes(code)).length === 1 ? IX.S.products.find(x => x.name.toLowerCase().includes(code)) : null);
     if (p) { add(p); pq.value = ''; q = ''; grid(); } else IX.toast('No Exact Match — Tap The Product Instead.', 'err'); };
   v.querySelector('#posBar').onclick = () => v.querySelector('#posCart').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -564,8 +570,10 @@ IX.route('pos', v => {
     d.payments = [{ id: IX.uid('p'), date: d.date, amount: IX.round(c.total, 4), method: v.querySelector('#pm').value, ref: 'POS' }]; d.payMethod = v.querySelector('#pm').value;
     if (cust) d.partySnap = { name: cust.name, phone: cust.phone };
     const saved = IX.save('docs', d); IX.sfx('cash'); IX.confetti(); IX.toast(`Sale ${saved.number} Completed`);
+    cart = []; cust = null; v.querySelector('#pcust').value = ''; v.querySelector('#pt').value = ''; drawCart(); grid(); pq.focus();
     if (v.querySelector('#pauto').checked) await IX.printDoc(saved, 'thermal'); else IX.viewDoc(saved.id);
-    if (IX.autoPDF) IX.autoPDF(saved);
+    if (IX.autoPDF) setTimeout(() => IX.autoPDF(saved), 300);
+    return;
     cart = []; cust = null; v.querySelector('#pcust').value = ''; v.querySelector('#pt').value = ''; drawCart(); grid(); pq.focus();
   };
   grid(); drawCart();

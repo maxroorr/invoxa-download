@@ -82,6 +82,7 @@ const PANES = {
   thermal(el) {
     const s = IX.S.settings;
     el.innerHTML = card('Thermal Receipt Printer', `<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:18px;align-items:start" id="tg"><div class="fg">
+      <div class="f"><label>Default Print Format <span class="dim" style="font-weight:500">(What The Print Button Uses)</span></label><div class="seg" id="tdk"><button data-k="thermal">Thermal Receipt</button><button data-k="a4">A4 Invoice</button></div></div>
       <div class="f"><label>Paper Width</label><div class="seg" id="tw">${[['58', '58 mm'], ['80', '80 mm'], ['custom', 'Custom']].map(([k, l]) => `<button data-w="${k}" class="${String(s.thermal.width) === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="fg c2"><div class="f" id="cwf" ${s.thermal.width === 'custom' ? '' : 'hidden'}><label>Custom Width (mm)</label><input class="in" type="number" data-s="thermal.customWidth" min="30" max="120"></div>
       ${inp('thermal.margin', 'Side Margin (mm)', 'number')}${inp('thermal.font', 'Font Size (px)', 'number')}${inp('thermal.copies', 'Copies Per Print', 'number')}${inp('thermal.cutLines', 'Blank Lines Before Cut', 'number')}</div>
@@ -94,6 +95,8 @@ const PANES = {
     $('#tpv', el).parentElement.parentElement.style.gridTemplateColumns = innerWidth < 900 ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(0,auto)';
     const sample = sampleDoc('receipt');
     const prev = () => { const html = IX.thermalHTML(sample); $('#tpv', el).innerHTML = html; const node = IX.renderOff(html); $('#tdim', el).textContent = `Page: ${IX.thermalWidthMM()} mm × ${IX.thermalHeightMM(node)} mm (Auto)`; document.getElementById('renderRoot').innerHTML = ''; };
+    { const pc = s.printers = s.printers || {}; const paintK = () => $$('#tdk button', el).forEach(b => b.classList.toggle('on', b.dataset.k === IX.defaultPrintKind())); paintK();
+      $('#tdk', el).onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; pc.defaultKind = b.dataset.k; IX.save('settings', s, true); paintK(); IX.toast('Print Button Now Uses ' + (b.dataset.k === 'thermal' ? 'Thermal Receipt' : 'A4 Invoice')); }; }
     $('#tw', el).onclick = e => { const b = e.target.closest('[data-w]'); if (!b) return; s.thermal.width = b.dataset.w === 'custom' ? 'custom' : +b.dataset.w; $$('#tw button', el).forEach(x => x.classList.toggle('on', x === b)); $('#cwf', el).hidden = b.dataset.w !== 'custom'; IX.save('settings', s, true); prev(); };
     $('#tt', el).onclick = async () => { const r = await IX.printHTML(IX.thermalHTML(sample), 'thermal'); if (r === null) { IX.toast('Direct Printing Works In The Installed App — Here Is A PDF Instead.'); IX.toPDF(IX.thermalHTML(sample), 'Thermal-Test.pdf', 'thermal'); } };
     $('#tpdf', el).onclick = () => IX.toPDF(IX.thermalHTML(sample), 'Thermal-Test.pdf', 'thermal');
@@ -168,12 +171,12 @@ const PANES = {
     $('#bk', el).onclick = () => IX.backup();
     $('#rs', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!d.settings || !Array.isArray(d.docs)) throw 0;
       if (!await IX.confirm('Restore This Backup?', `This replaces current data with ${d.docs.length} documents from the backup file.`, 'Restore')) return;
-      for (const k of IX.KINDS) for (const x of IX.S[k].slice()) IX.remove(k, x.id);
-      IX.save('settings', IX.deepMerge(IX.defaultSettings(), d.settings), true); for (const k of IX.KINDS) for (const x of d[k] || []) IX.save(k, x, true);
+      for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id));
+      IX.save('settings', IX.deepMerge(IX.defaultSettings(), d.settings), true); for (const k of IX.KINDS) if ((d[k] || []).length) IX.saveMany(k, d[k]);
       IX.Store.emit('all'); IX.toast('Backup Restored'); IX.paintMe(); IX.render(); } catch (x) { IX.toast('That File Is Not An INVOXA Backup.', 'err'); } };
     $('#sd', el).onclick = () => { IX.loadSample(); IX.toast('Sample Data Loaded'); IX.go('dashboard'); };
-    $('#cs', el)?.addEventListener('click', async () => { if (await IX.confirm('Remove Sample Data?', 'Only records created as samples will be deleted.', 'Remove')) { for (const k of IX.KINDS) for (const x of IX.S[k].filter(x => x.sample)) IX.remove(k, x.id); IX.saveSettings({ sample: false }); IX.toast('Sample Data Removed'); IX.render(); } });
-    $('#wipe', el).onclick = async () => { if (await IX.confirm('Erase All Business Data?', 'Every document, contact, product and expense will be deleted permanently. Download a backup first if unsure.', 'Erase Everything')) { for (const k of IX.KINDS) for (const x of IX.S[k].slice()) IX.remove(k, x.id); IX.saveSettings({ sample: false }); IX.toast('All Data Erased'); IX.render(); } };
+    $('#cs', el)?.addEventListener('click', async () => { if (await IX.confirm('Remove Sample Data?', 'Only records created as samples will be deleted.', 'Remove')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].filter(x => x.sample).map(x => x.id)); IX.saveSettings({ sample: false }); IX.toast('Sample Data Removed'); IX.render(); } });
+    $('#wipe', el).onclick = async () => { if (await IX.confirm('Erase All Business Data?', 'Every document, contact, product and expense will be deleted permanently. Download a backup first if unsure.', 'Erase Everything')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id)); IX.saveSettings({ sample: false }); IX.toast('All Data Erased'); IX.render(); } };
   },
   about(el) {
     el.innerHTML = `<div class="hero" style="min-height:240px;grid-template-columns:minmax(0,1fr) 180px"><div><h1>INVOXA Invoice Studio</h1><p>Free, Advanced Invoicing, POS, Stock And Reports — Built And Maintained By NEXORA LLC.</p>
@@ -220,6 +223,9 @@ IX.loadSample = () => {
   const rec = { type: 'invoice', number: IX.nextNumber('invoice', false), date: IX.addDays(IX.today(), -20), due: IX.addDays(IX.today(), -6), termsDays: 14, partyId: cs[5].id, items: [{ id: IX.uid('l'), pid: ps[8].id, name: 'Monthly IT Support Retainer', unit: 'Service', qty: 1, price: 5000, disc: 0, discType: 'pct', tax: s.defaultTax }], discount: 0, discType: 'pct', shipping: 0, fees: [], payments: [], status: 'sent', recurring: { active: true, freq: 'monthly', next: IX.addDays(IX.today(), 10) }, sample: true };
   IX.save('docs', rec, true);
   for (let m = 0; m < 6; m++) for (const [cat, amt] of [['Rent', 45000], ['Salaries', 120000], ['Utilities', R(8000, 15000)], ['Internet', 4500], ['Marketing', R(5000, 20000)]]) IX.save('expenses', { date: IX.addDays(IX.addMonths(IX.today(), -m), -R(0, 20)), category: cat, amount: amt, method: pick(['Bank Transfer', 'Cash']), payee: cat === 'Rent' ? 'Property Owner' : '', sample: true }, true);
+  { const lap = ps.find(p => /monitor/i.test(p.name)) || goods[0];
+    IX.save('investors', { name: 'Sample Investor — Hamza Ali', phone: '03001112233', defPct: 10, catRates: [{ cat: 'Electronics', pct: 12 }, { cat: 'Hardware', pct: 8 }], notes: 'Sample', sample: true, payouts: [{ id: IX.uid('o'), date: IX.addDays(IX.today(), -20), type: 'profit', amount: 5000, note: 'Bank Transfer' }],
+      investments: [{ id: IX.uid('i'), date: IX.addDays(IX.today(), -90), basis: 'category', cat: 'Electronics', amount: 300000, pct: 12, note: 'Electronics Stock', mode: 'fixed' }, { id: IX.uid('i'), date: IX.addDays(IX.today(), -60), basis: 'product', pid: lap.id, pname: lap.name, units: 5, lot: 10, mode: 'sales', pct: 50, amount: 150000, note: '5 Of 10 Units' }] }, true); }
   IX.saveSettings({ sample: true, onboarded: true });
   IX.Store.emit('all');
 };

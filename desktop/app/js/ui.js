@@ -3,7 +3,17 @@
 const IX = window.IX; const { $, $$, esc } = IX;
 
 /* ---------- stacked tables label their cells on phones ---------- */
-new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; const t = c.closest('table'); c.dataset.l = (t && t.rows[0] && t.rows[0].cells[i] ? t.rows[0].cells[i].textContent : ''); } }).observe(document.documentElement, { childList: true, subtree: true });
+IX.labelStack = (root = document) => { for (const t of root.querySelectorAll ? root.querySelectorAll('table.stack') : []) { const hs = t.rows[0]; if (!hs) continue; const heads = []; for (const c of hs.cells) for (let k = 0; k < c.colSpan; k++) heads.push(c.textContent);
+  for (const r of t.tBodies[0] ? t.tBodies[0].rows : []) { let i = 0; for (const c of r.cells) { if (c.dataset.l === undefined) c.dataset.l = heads[i] || ''; i += c.colSpan; } } } };
+{ let pend = false, roots = new Set(); new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) roots.add(n); if (pend) return; pend = true;
+  requestAnimationFrame(() => { pend = false; const r = [...roots]; roots.clear(); for (const n of r) { if (n.isConnected) IX.labelStack(n.matches && n.matches('table.stack') ? n.parentNode : n); } }); }).observe(document.documentElement, { childList: true, subtree: true }); }
+/* long lists: show a page, load the next one when the end comes into view (keeps big stores instant) */
+IX.lazyMore = (host, total, shown, more) => {
+  if (shown >= total) return; const el = document.createElement('div'); el.className = 'lazy-more';
+  el.innerHTML = `<button class="btn sm">Show More (${total - shown} Left)</button>`; host.appendChild(el);
+  const go = () => { io && io.disconnect(); more(); }; el.firstChild.onclick = go;
+  let io = null; if ('IntersectionObserver' in window) { io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) go(); }, { rootMargin: '400px' }); io.observe(el); }
+};
 
 /* ---------- toasts ---------- */
 IX.toast = (msg, kind = 'ok') => {
@@ -163,7 +173,7 @@ const NAV = [
   ['', [['dashboard', 'Dashboard', 'home']]],
   ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['payments', 'Payments', 'cash']]],
   ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
-  ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
+  ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['investors', 'Investors', 'users'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
   ['Insights', [['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']]],
   ...(window.INVOXA_BUILD ? [['Account', [['account', 'Plan & Account', 'star'], ['support', 'Help & Support', 'mail']]]] : [])
 ];
@@ -197,8 +207,8 @@ IX.palette = () => {
     ['New Invoice', 'Alt+N', () => IX.newDoc('invoice')], ['New Quotation', 'Alt+Q', () => IX.newDoc('quote')], ['New Sales Receipt', '', () => IX.newDoc('receipt')],
     ['New Proforma Invoice', '', () => IX.newDoc('proforma')], ['New Credit Note', '', () => IX.newDoc('credit')], ['New Delivery Note', '', () => IX.newDoc('delivery')],
     ['New Purchase Order', '', () => IX.newDoc('po')], ['New Purchase Bill', '', () => IX.newDoc('bill')], ['New Customer', 'Alt+C', () => IX.editParty('customers')],
-    ['New Product', 'Alt+P', () => IX.editProduct()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
-    ...['dashboard', 'invoices', 'quotes', 'recurring', 'payments', 'customers', 'suppliers', 'products', 'categories', 'purchases', 'expenses', 'reports', 'settings'].map(r => ['Go To ' + r[0].toUpperCase() + r.slice(1), '', () => IX.go(r)]),
+    ['New Product', 'Alt+P', () => IX.editProduct()], ['Bulk Add Products', 'Alt+B', () => IX.bulkAddProducts && IX.bulkAddProducts()], ['New Investor', '', () => IX.editInvestor && IX.editInvestor()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
+    ...['dashboard', 'invoices', 'quotes', 'recurring', 'payments', 'customers', 'suppliers', 'products', 'categories', 'investors', 'purchases', 'expenses', 'reports', 'settings'].map(r => ['Go To ' + r[0].toUpperCase() + r.slice(1), '', () => IX.go(r)]),
     ['Backup Data (JSON)', '', () => IX.backup()], ['Thermal Printer Settings', '', () => { location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 50); }]
   ];
   const m = IX.modal({ body: `<input class="in" id="palIn" placeholder="Type A Command, Invoice No., Customer Or Product…" autocomplete="off"><div class="pal-list" id="palList"></div>`, cls: 'pal' });
@@ -229,13 +239,14 @@ IX.pill = s => `<span class="pill ${s}">${esc(IX.statusLabel(s))}</span>`;
 /* ---------- Tick-to-select + bulk actions for any list (tables and product cards) ---------- */
 IX.removeMany = (kind, ids) => {
   const set = new Set(ids); const gone = IX.S[kind].filter(x => set.has(x.id)); if (!gone.length) return [];
-  IX.S[kind] = IX.S[kind].filter(x => !set.has(x.id)); IX.bump();
+  IX.S[kind] = IX.S[kind].filter(x => !set.has(x.id)); IX.bump(kind === 'products');
   for (const o of gone) IX.Store.queue(kind, o, true); IX.Store.saveLocal(); IX.Store.emit(kind); return gone;
 };
 IX.selectable = (v, cfg) => {
   const host = $(cfg.root || '#lst', v); if (!host) return; const sel = new Set(); let bar = null;
   const label = n => `${n} ${n === 1 ? cfg.one : cfg.many}`;
   const ids = () => $$('tr[data-id],.pcard[data-id]', host).map(r => r.dataset.id);
+  const allIds = () => cfg.allIds ? cfg.allIds() : ids();
   const paint = () => {
     for (const r of $$('tr[data-id],.pcard[data-id]', host)) { const on = sel.has(r.dataset.id); r.classList.toggle('picked', on); const cb = r.querySelector('.sel-cb input'); if (cb) cb.checked = on; }
     const all = $('.sel-all input', host); if (all) { const n = ids().length; all.checked = n > 0 && ids().every(i => sel.has(i)); all.indeterminate = sel.size > 0 && !all.checked; }
@@ -243,12 +254,12 @@ IX.selectable = (v, cfg) => {
     if (!bar) { bar = document.createElement('div'); bar.className = 'selbar'; document.body.appendChild(bar);
       bar.onclick = async e => { const b = e.target.closest('[data-sa]'); if (!b) return; const k = b.dataset.sa; const list = [...sel];
         if (k === 'clear') { sel.clear(); return paint(); }
-        if (k === 'all') { ids().forEach(i => sel.add(i)); return paint(); }
+        if (k === 'all') { allIds().forEach(i => sel.add(i)); return paint(); }
         if (k === 'del') {
           if (!(await IX.confirm(`Delete ${label(list.length)}?`, 'They Will Be Removed From This Device And Your Cloud Backup. You Can Undo Right After.', 'Delete'))) return;
           const gone = IX.removeMany(cfg.kind, list); sel.clear(); paint(); undoToast(gone); return; }
         const ex = (cfg.extra || []).find(x => x.k === k); if (ex) { await ex.fn(list); sel.clear(); paint(); } }; }
-    bar.innerHTML = `<b>${label(sel.size)} Selected</b><button class="btn sm" data-sa="all">Select All</button>${(cfg.extra || []).map(x => `<button class="btn sm" data-sa="${x.k}">${esc(x.l)}</button>`).join('')}<button class="btn sm danger" data-sa="del"><svg class="i"><use href="#i-trash"/></svg><span>Delete</span></button><button class="btn sm ghost" data-sa="clear" aria-label="Clear Selection"><svg class="i"><use href="#i-x"/></svg></button>`;
+    bar.innerHTML = `<b>${label(sel.size)} Selected</b><button class="btn sm" data-sa="all">Select All${cfg.allIds ? ' (' + allIds().length + ')' : ''}</button>${(cfg.extra || []).map(x => `<button class="btn sm" data-sa="${x.k}">${esc(x.l)}</button>`).join('')}<button class="btn sm danger" data-sa="del"><svg class="i"><use href="#i-trash"/></svg><span>Delete</span></button><button class="btn sm ghost" data-sa="clear" aria-label="Clear Selection"><svg class="i"><use href="#i-x"/></svg></button>`;
   };
   const undoToast = gone => {
     const box = $('#toasts'); box.innerHTML = ''; const el = document.createElement('div'); el.className = 'toast';
@@ -268,7 +279,7 @@ IX.selectable = (v, cfg) => {
   host.addEventListener('click', e => {
     const cb = e.target.closest('.sel-cb'); const all = e.target.closest('.sel-all');
     if (!cb && !all) return; e.stopPropagation();
-    if (all) { const on = $('input', all).checked; ids().forEach(i => on ? sel.add(i) : sel.delete(i)); return paint(); }
+    if (all) { const on = $('input', all).checked; (on ? allIds() : ids()).forEach(i => on ? sel.add(i) : sel.delete(i)); return paint(); }
     if (e.target.tagName !== 'INPUT') { e.preventDefault(); const inp = $('input', cb); inp.checked = !inp.checked; }
     const id = cb.closest('[data-id]').dataset.id; $('input', cb).checked ? sel.add(id) : sel.delete(id); paint();
   }, true);
