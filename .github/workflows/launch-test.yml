@@ -1,0 +1,127 @@
+name: Packaged App Launch Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      key:
+        description: Unlock key for the encrypted test package
+        required: true
+      branch:
+        description: Branch that holds test/pkg.bin
+        required: true
+        default: launch-test
+      exe:
+        description: Executable name inside the package (app folder)
+        required: true
+      appid:
+        description: Application Id in the package manifest
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+      - name: Unlock package
+        shell: pwsh
+        env:
+          PKG_KEY: ${{ inputs.key }}
+        run: |
+          Write-Host "::add-mask::$env:PKG_KEY"
+          & 'C:\Program Files\Git\usr\bin\openssl.exe' enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in test/pkg.bin -out pkg.msix -pass env:PKG_KEY
+          if ($LASTEXITCODE -ne 0) { throw 'could not unlock package' }
+          Copy-Item pkg.msix pkg.zip
+          Expand-Archive pkg.zip -DestinationPath C:\lt -Force
+          icacls C:\lt /grant 'Everyone:(OI)(CI)RX' /T | Out-Null
+      - name: Launch tests
+        shell: pwsh
+        env:
+          EXE_NAME: ${{ inputs.exe }}
+          APP_ID: ${{ inputs.appid }}
+        run: |
+          $exe = "C:\lt\app\$env:EXE_NAME"
+          $pname = [IO.Path]::GetFileNameWithoutExtension($exe)
+          function Logs {
+            $r = @()
+            foreach ($d in @("$env:APPDATA\NEXORA", "$env:LOCALAPPDATA\Packages", "$env:USERPROFILE\Desktop", "C:\Users\ltstd\AppData\Roaming\NEXORA", "C:\Users\ltstd\Desktop")) {
+              if (Test-Path $d) {
+                Get-ChildItem $d -Recurse -Filter '*Error Log*' -ErrorAction SilentlyContinue | ForEach-Object {
+                  $r += "ERRORLOG $($_.FullName): " + ((Get-Content $_.FullName | Select-Object -First 25) -join ' / ')
+                  Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+                }
+              }
+            }
+            return $r
+          }
+          function Report($tag, $wait) {
+            Start-Sleep $wait
+            $lines = @()
+            $ps = Get-Process -Name $pname -ErrorAction SilentlyContinue
+            if (-not $ps) { $lines += 'NOT RUNNING' }
+            foreach ($p in $ps) {
+              $o = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)"
+              $own = (Invoke-CimMethod -InputObject $o -MethodName GetOwner).User
+              $lines += "RUNNING pid=$($p.Id) owner=$own title='$($p.MainWindowTitle)' responding=$($p.Responding) path=$($p.Path)"
+            }
+            $wer = Get-Process -Name WerFault -ErrorAction SilentlyContinue
+            if ($wer) { $lines += "WerFault running ($($wer.Count))" }
+            $lines += Logs
+            $msg = ($lines -join ' || ')
+            Write-Host "[$tag] $msg"
+            Write-Host "::notice title=$tag::$msg"
+            Get-Process -Name $pname -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Get-Process -Name WerFault -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep 2
+          }
+          $lua = (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA
+          Write-Host "::notice title=ENV::OS $([Environment]::OSVersion.VersionString) EnableLUA=$lua"
+
+          Start-Process $exe; Report 'A-admin-unpackaged' 25
+
+          $out = cmd /c "runas /trustlevel:0x20000 `"$exe --noelevate`"" 2>&1; Write-Host "runas: $out"
+          Report 'B-basicuser-noelevate' 25
+
+          $out = cmd /c "runas /trustlevel:0x20000 `"$exe`"" 2>&1; Write-Host "runas: $out"
+          Report 'C-basicuser-default' 20
+
+          $pw = 'Lt!' + [guid]::NewGuid().ToString('N').Substring(0, 14)
+          net user ltstd $pw /add | Out-Null
+          $cred = New-Object pscredential('ltstd', (ConvertTo-SecureString $pw -AsPlainText -Force))
+          try { Start-Process $exe -ArgumentList '--noelevate' -Credential $cred -WorkingDirectory C:\lt\app -LoadUserProfile } catch { Write-Host "D start failed: $_" }
+          Report 'D-stduser-noelevate' 30
+
+          # packaged: sign a test copy, install it, launch it like the Store would
+          $pub = ([xml](Get-Content C:\lt\AppxManifest.xml)).Package.Identity.Publisher
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $pub -KeyUsage DigitalSignature -FriendlyName 'Launch Test' -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $sec = ConvertTo-SecureString -String 'test' -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath test.pfx -Password $sec | Out-Null
+          Export-Certificate -Cert $cert -FilePath test.cer | Out-Null
+          Import-Certificate -FilePath test.cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+          $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory | Where-Object Name -like '10.*' | Sort-Object Name -Descending | Select-Object -First 1
+          & (Join-Path $sdk.FullName 'x64\signtool.exe') sign /fd SHA256 /f test.pfx /p test pkg.msix | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Host '::notice title=P-install::signing failed'; exit 0 }
+          try { Add-AppxPackage -Path pkg.msix } catch { Write-Host "::notice title=P-install::install failed: $_"; exit 0 }
+          $name = ([xml](Get-Content C:\lt\AppxManifest.xml)).Package.Identity.Name
+          $pkg = Get-AppxPackage -Name $name
+          Write-Host "::notice title=P-install::installed $($pkg.PackageFullName) at $($pkg.InstallLocation)"
+          $aumid = "shell:AppsFolder\$($pkg.PackageFamilyName)!$env:APP_ID"
+
+          Start-Process $aumid; Report 'P-packaged-admin' 25
+
+          $out = cmd /c "runas /trustlevel:0x20000 `"explorer.exe $aumid`"" 2>&1; Write-Host "runas: $out"
+          Report 'Q-packaged-basicuser' 25
+
+          $pexe = Join-Path $pkg.InstallLocation "app\$env:EXE_NAME"
+          $out = cmd /c "runas /trustlevel:0x20000 `"$pexe`"" 2>&1; Write-Host "runas: $out"
+          Report 'R-packaged-exe-basicuser-default' 20
+
+          $ev = Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-12)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -match '\.NET Runtime|Application Error' } | Select-Object -First 4 |
+            ForEach-Object { "$($_.ProviderName) $($_.Id): " + ($_.Message.Substring(0, [Math]::Min(700, $_.Message.Length)) -replace "`r?`n", ' / ') }
+          if (-not $ev) { $ev = 'none' }
+          Write-Host "::notice title=EVENTS::$($ev -join ' || ')"
