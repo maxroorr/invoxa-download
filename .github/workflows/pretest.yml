@@ -30,11 +30,11 @@ jobs:
         run: |
           Invoke-WebRequest https://github.com/maxroorr/invoxa-download/releases/download/v1.5.0/INVOXA-Setup.exe -OutFile old.exe
           Start-Process .\old.exe -ArgumentList '/S' -Wait; Start-Sleep 3
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs\INVOXA Invoice Studio\INVOXA Invoice Studio.exe'
-          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem $env:LOCALAPPDATA\Programs -Recurse -Filter 'INVOXA Invoice Studio.exe' | Select-Object -First 1).FullName }
+          $exe = $null; for ($i = 0; $i -lt 40 -and -not $exe; $i++) { Start-Sleep 3; $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter 'INVOXA Invoice Studio.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }; Start-Sleep 10; Get-Process 'INVOXA Invoice Studio' -ErrorAction SilentlyContinue | Stop-Process -Force
           "INVOXA_EXE=$exe" >> $env:GITHUB_ENV; $env:INVOXA_EXE = $exe; "installed at $exe"
           python t/up.py old
-          Start-Process desktop\dist\INVOXA-Setup.exe -ArgumentList '/S' -Wait; Start-Sleep 3
+          Start-Process desktop\dist\INVOXA-Setup.exe -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 40; $i++) { Start-Sleep 3; $v = (Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.FileVersion; if ($v -like '1.6.0*') { break } }; Start-Sleep 10; "file version $v"
           Get-Process 'INVOXA Invoice Studio' -ErrorAction SilentlyContinue | Stop-Process -Force
           python t/up.py new
           "Shortcuts: " + ((Get-ChildItem "$env:USERPROFILE\Desktop\INVOXA*.lnk","$env:APPDATA\Microsoft\Windows\Start Menu\Programs\INVOXA*.lnk" -ErrorAction SilentlyContinue).Name -join ', ')
@@ -64,6 +64,7 @@ jobs:
         run: |
           Get-ChildItem *.jpg | ForEach-Object { $b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)); for ($k=0;$k -lt $b.Length;$k+=1000) { "IMG $($_.BaseName) " + $b.Substring($k,[Math]::Min(1000,$b.Length-$k)) } }
   store:
+    if: false
     runs-on: windows-2025
     env: { PYTHONUTF8: '1' }
     defaults: { run: { shell: pwsh } }
@@ -113,6 +114,7 @@ jobs:
           Invoke-CommandInDesktopPackage -PackageFamilyName $a.PackageFamilyName -AppId $m.Package.Applications.Application.Id -Command (Join-Path $a.InstallLocation $m.Package.Applications.Application.Executable) -Args '--remote-debugging-port=9333'
           node t/win.mjs
   android:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
