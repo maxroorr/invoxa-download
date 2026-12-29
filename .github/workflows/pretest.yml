@@ -18,7 +18,11 @@ jobs:
           $exe = Get-ChildItem desktop/dist/win-unpacked/*.exe | Select-Object -First 1
           Start-Process $exe.FullName -ArgumentList '--remote-debugging-port=9333'
           node t/win.mjs
-          powershell -NoProfile -STA -Command "Get-Clipboard -Format FileDropList | % { 'CLIP ' + $_.FullName + ' ' + $_.Length }"
+          Start-Sleep 1
+      - shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          foreach ($f in [System.Windows.Forms.Clipboard]::GetFileDropList()) { "CLIP $f " + (Get-Item $f).Length }
   android:
     runs-on: ubuntu-latest
     steps:
