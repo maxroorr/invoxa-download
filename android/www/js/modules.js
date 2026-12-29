@@ -112,7 +112,7 @@ IX.manageCategories = (kind = 'products', onDone) => {
   m.querySelector('#cl').addEventListener('input', e => { const r = e.target.closest('[data-c]'); if (r && e.target.matches('[data-col]')) { s.catColors = { ...(s.catColors || {}), [kind + ':' + r.dataset.c]: e.target.value }; save(); } });
   m.querySelector('#cl').addEventListener('change', e => { const r = e.target.closest('[data-c]'); if (!r || !e.target.matches('[data-name]')) return; const old = r.dataset.c, nw = e.target.value.trim(); if (!nw || nw === old) return;
     s[K.list] = [...new Set((s[K.list] || []).map(x => x === old ? nw : x).concat(nw))]; if (s.catColors && s.catColors[kind + ':' + old]) { s.catColors[kind + ':' + nw] = s.catColors[kind + ':' + old]; delete s.catColors[kind + ':' + old]; }
-    const hit = IX.S[K.col].filter(x => inCat(kind, x, old)); hit.forEach(x => renameCat(kind, x, old, nw)); if (hit.length) IX.saveMany(K.col, hit);
+    const hit = IX.S[K.col].filter(x => inCat(kind, x, old)); hit.forEach(x => renameCat(kind, x, old, nw)); if (hit.length) IX.saveMany(K.col, hit); if (kind === 'products') IX.renameInvestorCat(old, nw);
     save(); draw(); });
   m.querySelector('#cl').addEventListener('click', async e => { const b = e.target.closest('[data-del]'); if (!b) return; const c = b.closest('[data-c]').dataset.c; const n = count(c);
     if (n && !(await IX.confirm('Remove ' + c + '?', `${n} Record${n > 1 ? 's' : ''} Will Move To ${K.fallback || 'No Group'}.`, 'Remove'))) return;
@@ -283,7 +283,7 @@ IX.editProduct = (id, preset = {}, after) => {
   const F = (k, l, type = 'text', extra = '') => `<div class="f"><label>${l}</label><input class="in" data-k="${k}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(p[k] ?? '')}" ${extra}></div>`;
   const m = IX.modal({ title: id ? 'Edit Product' : 'New Product', size: 'wide', body: `<div class="grid" style="grid-template-columns:160px minmax(0,1fr);gap:18px">
     <div><label class="logo-drop" id="pimg" style="width:150px;height:150px">${p.img ? `<img src="${p.img}" alt="">` : 'Click To Add<br>Product Image'}<input type="file" accept="image/*" hidden></label>${p.img ? '<button class="btn sm ghost" id="rmimg" style="margin-top:6px">Remove Image</button>' : ''}
-      ${id && !p.service ? `<div class="card" style="margin-top:12px;padding:12px;text-align:center"><div class="dim" style="font-size:12px">In Stock</div><div style="font:700 26px var(--f1)">${esc(IX.fmtN(stock, 0))}</div><div class="dim" style="font-size:12px">${esc(p.unit || '')}</div></div>` : ''}
+      ${id && !p.service ? `<div class="card" style="margin-top:12px;padding:12px;text-align:center"><div class="dim" style="font-size:12px">In Stock</div><div style="font:700 26px var(--f1)">${esc(IX.fmtN(stock, 0))}</div><div class="dim" style="font-size:12px">${esc(p.unit || '')}</div>${IX.damagedMap().get(id) ? `<div style="font-size:12px;margin-top:6px;color:var(--coral)">${esc(IX.fmtN(IX.damagedMap().get(id), 0))} Damaged</div>` : ''}</div>` : ''}
       ${isNew ? '<div class="dim" id="addedN" style="margin-top:12px;font-size:12.5px;text-align:center" hidden></div>' : ''}</div>
     <div class="fg c2">${F('name', 'Product / Service Name *', 'text', 'autocomplete="off"')}${F('price', 'Sale Price *', 'number')}
     ${F('cost', 'Cost Price', 'number')}${isNew ? F('opening', 'Opening Stock', 'number') : `<div class="f"><label>Opening Stock</label><input class="in" data-k="opening" type="number" step="any" value="${esc(p.opening || 0)}"></div>`}
@@ -293,7 +293,7 @@ IX.editProduct = (id, preset = {}, after) => {
     <div class="f"><label>Type</label><select class="in" data-k="service"><option value="">Stock Item (Goods)</option><option value="1" ${p.service ? 'selected' : ''}>Service (No Stock)</option></select></div>
     <div class="f"><label>Tax</label><select class="in" data-k="tax">${s.taxes.map(t => `<option value="${t.id}" ${t.id === p.tax ? 'selected' : ''}>${esc(t.name)} (${t.rate}%)</option>`).join('')}</select></div>
     <div class="f"><label>Margin</label><input class="in" id="mg" disabled tabindex="-1"></div>
-    ${F('low', 'Low Stock Alert At', 'number', `placeholder="${s.lowStock}"`)}${F('expiry', 'Expiry Date', 'date')}${F('batch', 'Batch No')}
+    ${F('low', 'Low Stock Alert At', 'number', `placeholder="${s.lowStock}"`)}${F('expiry', 'Expiry Date', 'date')}${F('batch', 'Batch No')}${F('checkDays', 'Check Warranty (Days)', 'number', `min="0" placeholder="${s.checkDays}"`)}
     <div class="f span2"><label>Description (Shows On Invoice)</label><textarea class="in" data-k="desc" rows="2">${esc(p.desc || '')}</textarea></div>
     ${p.barcode && window.JsBarcode ? '<div class="span2" id="bcPrev" style="background:#fff;border-radius:12px;padding:10px;text-align:center"></div>' : ''}</div></div>`,
     foot: `${id ? '<button class="btn danger" data-del>Delete</button><button class="btn" data-label>Print Barcode Labels</button><span class="grow"></span>' : '<span class="dim" style="font-size:12px">Enter = Next Field · Ctrl+Enter = Save &amp; Add Next</span><span class="grow"></span>'}<button class="btn" data-c>${isNew ? 'Close' : 'Cancel'}</button>${isNew ? '<button class="btn" data-ok="close">Save & Close</button><button class="btn primary" data-ok="next"><svg class="i"><use href="#i-check"/></svg>Save & Add Next</button>' : '<button class="btn primary" data-ok="close"><svg class="i"><use href="#i-check"/></svg>Save Product</button>'}` });
@@ -308,11 +308,11 @@ IX.editProduct = (id, preset = {}, after) => {
   m.querySelector('[data-del]')?.addEventListener('click', async () => { if (await IX.confirm('Delete Product?', `${p.name} will be removed. Past documents keep their lines.`, 'Delete')) { IX.remove('products', id); m.close(); } });
   m.querySelector('[data-label]')?.addEventListener('click', () => barcodeLabels(IX.get('products', id)));
   const commit = (next) => {
-    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; p[k] = el.type === 'number' ? (el.value === '' ? (k === 'low' ? undefined : 0) : num(el.value)) : el.value.trim(); });
+    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; p[k] = el.type === 'number' ? (el.value === '' ? (k === 'low' || k === 'checkDays' ? undefined : 0) : num(el.value)) : el.value.trim(); });
     p.service = !!p.service; if (!p.name) { IX.toast('Name Is Required.', 'err'); m.querySelector('[data-k=name]').focus(); return; }
     IX.setPCats(p, pick.get());
     let changed = false; for (const c of IX.pcats(p)) if (!s.categories.includes(c)) { s.categories.push(c); changed = true; } if (changed) IX.save('settings', s, true);
-    if (p.low === undefined) delete p.low;
+    if (p.low === undefined) delete p.low; if (p.checkDays === undefined) delete p.checkDays;
     const saved = IX.save('products', p);
     if (!next) { m.close(); IX.toast('Product Saved'); after && after(saved); return; }
     addedThisSession++; IX.toast(`Saved “${saved.name}” — Add The Next One`); after && after(saved);

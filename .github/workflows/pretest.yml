@@ -1,0 +1,35 @@
+name: Installer Pretest
+on:
+  push:
+    branches: ['pretest-*']
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx electron-builder --win nsis --x64 --publish never
+      - name: Install, start and look inside
+        shell: pwsh
+        run: |
+          Start-Process desktop/dist/INVOXA-Setup.exe -ArgumentList '/S' -Wait
+          $exe = $null
+          for ($i = 0; $i -lt 40 -and -not $exe; $i++) { Start-Sleep 3; $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter 'INVOXA Invoice Studio.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $exe) { throw 'Installed app not found' }
+          Write-Host $exe.FullName $exe.VersionInfo.FileVersion
+          $p = Start-Process $exe.FullName -ArgumentList '--remote-debugging-port=9333' -PassThru; Start-Sleep 25
+          @'
+          const l = await (await fetch('http://127.0.0.1:9333/json')).json(); console.log(l.map(x => x.type + ' ' + x.url));
+          const w = new WebSocket(l.find(x => x.type === 'page' && /index\.html|app/.test(x.url)).webSocketDebuggerUrl); await new Promise(r => w.onopen = r);
+          const ev = e => new Promise(r => { w.onmessage = m => r(JSON.parse(m.data)); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: e, returnByValue: true } })); });
+          const r = (await ev("JSON.stringify({v:INVOXA_BUILD.version,returns:!!IX.routes.returns,investor:!!IX.routes.investor,led:IX.invLedger().size,pay:typeof IX.payList,text:document.body.innerText.slice(0,200)})")).result.result.value; console.log(r);
+          const o = JSON.parse(r); if (o.v !== '1.5.0' || !o.returns || !o.investor || o.pay !== 'function') process.exit(1); process.exit(0);
+          '@ | Set-Content look.mjs
+          node look.mjs; if ($LASTEXITCODE -ne 0) { throw 'App check failed' }
+          if ($p.HasExited) { Write-Host "launcher exited $($p.ExitCode)" }

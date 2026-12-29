@@ -67,7 +67,7 @@ function defaultSettings() {
     expenseCats: ['Rent', 'Salaries', 'Utilities', 'Internet', 'Transport', 'Marketing', 'Office Supplies', 'Maintenance', 'Taxes', 'Other'],
     payMethods: ['Cash', 'Bank Transfer', 'Card', 'Cheque', 'JazzCash', 'Easypaisa', 'PayPal', 'Online', 'USDT'],
     salespeople: [],
-    lowStock: 5, expiryWarnDays: 30, allowNegativeStock: true,
+    lowStock: 5, expiryWarnDays: 30, checkDays: 3, allowNegativeStock: true,
     auto: { overdueReminders: true, recurring: true, stock: true, lastPrice: true, printAfterSave: false, markSentOnPrint: true, receiptAutoPaid: true, roundTotal: false },
     printers: { a4: '', thermal: '', silentThermal: true, silentA4: false, defaultKind: '' },
     sound: false, pinHash: '', sample: false, onboarded: false
@@ -197,6 +197,8 @@ IX.save = (kind, obj, quiet) => {
   else {
     if (!obj.id) obj.id = uid(kind[0]);
     if (!obj.createdAt) obj.createdAt = Date.now();
+    /* remember the categories an item had when it was sold, so later category changes never rewrite past investor earnings */
+    if (kind === 'docs' && DOC_TYPES[obj.type]?.sale) for (const it of obj.items || []) if (it.pid && (!it.pcs || it.pcs.p !== it.pid)) { const p = IX.get('products', it.pid); if (p && IX.pcats) it.pcs = { p: it.pid, c: IX.pcats(p).slice() }; }
     const arr = IX.S[kind]; const i = arr.findIndex(x => x.id === obj.id);
     IX.bump(kind === 'products' && i >= 0 && num(arr[i].cost) !== num(obj.cost));
     if (i >= 0) arr[i] = obj; else arr.push(obj);
@@ -343,10 +345,16 @@ function stockRaw() {
   const m = new Map(IX.S.products.map(p => [p.id, num(p.opening)]));
   for (const d of IX.S.docs) {
     const t = DOC_TYPES[d.type]; if (!t || !t.stock || d.void || d.status === 'draft') continue;
-    for (const it of d.items || []) if (it.pid && m.has(it.pid)) m.set(it.pid, m.get(it.pid) + t.stock * num(it.qty));
+    for (const it of d.items || []) if (it.pid && m.has(it.pid) && !(it.damaged && d.type === 'credit')) m.set(it.pid, m.get(it.pid) + t.stock * num(it.qty));
+    /* warranty replacement: a new piece went out, the faulty one is back for sale only when it is not damaged */
+    for (const c of d.claims || []) if (c.kind === 'replace' && c.damaged && m.has(c.pid)) m.set(c.pid, m.get(c.pid) - num(c.qty));
   }
   return m;
 }
+/* damaged pieces that came back and are not for sale */
+IX.damagedMap = () => IX.memo('damaged', () => { const m = new Map(); const add = (id, q) => m.set(id, (m.get(id) || 0) + num(q));
+  for (const d of IX.S.docs) { if (d.void || d.status === 'draft') continue; if (d.type === 'credit') for (const it of d.items || []) if (it.pid && it.damaged) add(it.pid, it.qty); for (const c of d.claims || []) if (c.kind === 'replace' && c.damaged && c.pid) add(c.pid, c.qty); }
+  return m; });
 IX.party = (doc) => (DOC_TYPES[doc.type]?.sale ? IX.get('customers', doc.partyId) : IX.get('suppliers', doc.partyId)) || doc.partySnap || { name: 'Walk-In Customer' };
 
 /* ---------- sound fx (Web Audio, tiny synth) ---------- */
