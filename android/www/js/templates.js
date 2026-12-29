@@ -35,6 +35,8 @@ const css = `
 .paper .totals div{display:flex;justify-content:space-between;padding:5px 10px}
 .paper .totals .gt{background:var(--a);color:#fff;font:700 16px 'Space Grotesk',Arial;border-radius:8px;padding:10px 12px;margin-top:4px}
 .paper .totals .due{font-weight:700;color:#0b0b10;border-top:1px solid #e3e7ea;margin-top:4px}
+.paper .totals .ph{font-size:10.5px;font-weight:700;color:#66707a;text-transform:uppercase;letter-spacing:.06em;padding-top:12px;padding-bottom:2px}
+.paper .totals .pay{border-bottom:1px solid #eceff2}.paper .totals .pay span:last-child{white-space:nowrap}.paper .totals .pay i{font-style:normal;color:#66707a;margin-left:8px;font-size:11.5px}.paper .totals .pt{font-weight:600}
 .paper .words{margin-top:12px;font-size:11.5px;color:#3a434c;font-style:italic}
 .paper .notes{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:26px;font-size:11.5px;color:#4a545e;white-space:pre-line}
 .paper .bank{background:#f6f8f9;border-radius:10px;padding:12px 14px;font-size:11.5px}
@@ -155,6 +157,9 @@ function itemsTable(doc, c) {
   }).join('');
   return `<table class="it"><thead><tr>${cols.map(([h, cl]) => `<th class="${cl}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${cols.length}" style="text-align:center;color:#9aa3ac;padding:26px">No Items Yet</td></tr>`}</tbody></table>`;
 }
+/* every payment in date order; a bill settled in one go keeps its single "Paid" line */
+IX.payList = doc => (doc.payments || []).filter(p => IX.num(p.amount)).map((p, i) => ({ p, i })).sort((a, b) => String(a.p.date || '').localeCompare(String(b.p.date || '')) || a.i - b.i).map(x => x.p);
+IX.showPayList = (doc, c) => { const n = IX.payList(doc).length; return n > 1 || (n === 1 && c.due > 0.004); };
 function totalsBlock(doc, c) {
   const s = IX.S.settings; const t = IX.DOC_TYPES[doc.type]; const r = [];
   r.push(['Subtotal', c.gross]);
@@ -165,7 +170,9 @@ function totalsBlock(doc, c) {
   if (c.roundOff) r.push(['Round Off', c.roundOff]);
   let h = r.map(([a, b]) => `<div><span>${esc(a)}</span><span>${esc(fm(b, doc))}</span></div>`).join('');
   h += `<div class="gt"><span>Total</span><span>${esc(fm(c.total, doc))}</span></div>`;
-  if (t.pay && c.paid) h += `<div><span>Paid</span><span>${esc(fm(-c.paid, doc))}</span></div><div class="due"><span>Balance Due</span><span>${esc(fm(c.due, doc))}</span></div>`;
+  const list = t.pay && c.paid && IX.showPayList(doc, c) ? IX.payList(doc) : null;
+  if (list) h += `<div class="ph"><span>Payments Received</span></div>` + list.map(p => `<div class="pay"><span>${esc(IX.fmtD(p.date))}${p.method ? `<i>${esc(p.method)}</i>` : ''}</span><span>${esc(fm(-IX.num(p.amount), doc))}</span></div>`).join('') + (list.length > 1 ? `<div class="pt"><span>Total Paid</span><span>${esc(fm(-c.paid, doc))}</span></div>` : '') + `<div class="due"><span>Balance Due</span><span>${esc(fm(c.due, doc))}</span></div>`;
+  else if (t.pay && c.paid) h += `<div><span>Paid</span><span>${esc(fm(-c.paid, doc))}</span></div><div class="due"><span>Balance Due</span><span>${esc(fm(c.due, doc))}</span></div>`;
   return `<div class="totals">${h}</div>`;
 }
 function qrImg(doc, c) {
@@ -286,7 +293,7 @@ IX.thermalHTML = (doc) => {
     ${p && p.name ? r(t.sale ? 'Customer' : 'Supplier', p.name) : ''}${doc.salesperson ? r('Cashier', doc.salesperson) : ''}
     <hr><table>${items}</table><hr>${tot}<hr class="s">
     <div class="row lg"><span>TOTAL</span><span>${esc(IX.money(c.total))}</span></div><hr class="s">
-    ${t.pay && c.paid ? r('Paid' + (lastPay?.method ? ' (' + lastPay.method + ')' : ''), IX.fmtN(c.paid)) + (doc.tendered ? r('Tendered', IX.fmtN(doc.tendered)) + r('Change', IX.fmtN(Math.max(0, IX.num(doc.tendered) - c.total))) : '') + (c.due > .004 ? r('Balance', IX.fmtN(c.due), 'b') : '') : ''}
+    ${t.pay && c.paid && IX.showPayList(doc, c) ? '<div class="b">Payments Received</div>' + IX.payList(doc).map(p => r(IX.fmtD(p.date, 'DD/MM/YYYY') + (p.method ? ' ' + p.method : ''), '-' + IX.fmtN(p.amount))).join('') + '<hr>' + r('Total Paid', IX.fmtN(c.paid)) + r('Balance Due', IX.fmtN(c.due), 'b') : t.pay && c.paid ? r('Paid' + (lastPay?.method ? ' (' + lastPay.method + ')' : ''), IX.fmtN(c.paid)) + (doc.tendered ? r('Tendered', IX.fmtN(doc.tendered)) + r('Change', IX.fmtN(Math.max(0, IX.num(doc.tendered) - c.total))) : '') + (c.due > .004 ? r('Balance', IX.fmtN(c.due), 'b') : '') : ''}
     ${s.show.words ? `<div style="margin-top:4px;font-size:.88em">${esc(IX.words(c.total))}</div>` : ''}
     ${doc.notes ? `<hr><div style="white-space:pre-line">${esc(doc.notes)}</div>` : ''}
     ${bc ? `<div style="margin-top:6px">${bc}</div>` : ''}

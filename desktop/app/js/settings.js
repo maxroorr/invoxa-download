@@ -143,7 +143,7 @@ const PANES = {
       ${sw('auto.roundTotal', 'Round Totals To The Nearest Whole Number')}
       ${sw('allowNegativeStock', 'Allow Selling Below Zero Stock')}
       ${sw('sound', 'Sound Effects')}</div>
-      <div class="fg c2" style="margin-top:14px">${inp('lowStock', 'Default Low Stock Level', 'number')}${inp('expiryWarnDays', 'Warn Before Expiry (Days)', 'number')}</div>`, 'INVOXA Runs These Checks Every Time You Open It — Nothing To Remember.');
+      <div class="fg c2" style="margin-top:14px">${inp('lowStock', 'Default Low Stock Level', 'number')}${inp('expiryWarnDays', 'Warn Before Expiry (Days)', 'number')}${inp('checkDays', 'Check Warranty (Days)', 'number', 'min="0"')}</div>`, 'INVOXA Runs These Checks Every Time You Open It — Nothing To Remember.');
     bind(el, p => { if (p === 'sound') IX.paintSound(); });
   },
   lists(el) {

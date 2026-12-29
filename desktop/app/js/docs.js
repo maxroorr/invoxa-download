@@ -114,7 +114,7 @@ IX.newDoc = (type = 'invoice', preset = {}) => {
   openEditor(doc, true);
 };
 IX.editDoc = id => { const d = IX.get('docs', id); if (d) openEditor(IX.clone(d), false); };
-IX.duplicate = (d, asType) => { const c = IX.clone(d); delete c.id; delete c.createdAt; c.type = asType || d.type; c.number = IX.nextNumber(c.type); c.date = IX.today(); c.due = c.due ? IX.addDays(IX.today(), c.termsDays ?? IX.S.settings.termsDays) : ''; c.payments = []; c.status = 'sent'; c.converted = false; c.void = false; c.recurring = null; c.sourceId = d.id; openEditor(c, true); };
+IX.duplicate = (d, asType) => { const c = IX.clone(d); delete c.id; delete c.createdAt; c.type = asType || d.type; c.number = IX.nextNumber(c.type); c.date = IX.today(); c.due = c.due ? IX.addDays(IX.today(), c.termsDays ?? IX.S.settings.termsDays) : ''; c.payments = []; c.status = 'sent'; c.converted = false; c.void = false; c.recurring = null; delete c.claims; delete c.exchangeOf; if (c.type !== 'credit') for (const it of c.items || []) { delete it.pcs; delete it.damaged; } c.sourceId = d.id; openEditor(c, true); };
 
 function openEditor(doc, isNew) {
   IX.liveDoc(doc);
@@ -162,8 +162,9 @@ function openEditor(doc, isNew) {
         <div class="lbl" style="font-size:13px;font-weight:600;color:var(--ink2);margin:12px 0 6px">Custom Fields</div><div id="eCustom" class="fg"></div><button class="btn sm ghost" id="eAddCF"><svg class="i"><use href="#i-plus"/></svg>Add Custom Field</button>
       </div>
 
-      <div class="card ed-sec" id="ePaySec"><h4><svg class="i"><use href="#i-cash"/></svg>Payment</h4>
-        <div class="fg c3"><label class="switch spanall"><input type="checkbox" id="ePaid">Mark As Paid Now</label>
+      <div class="card ed-sec" id="ePaySec"><h4><svg class="i"><use href="#i-cash"/></svg>Payments</h4><div id="ePays"></div>
+        <div class="fg c3"><label class="switch spanall"><input type="checkbox" id="ePaid">${isNew ? 'Payment Received Now' : 'Add A New Payment'}</label>
+        <div class="f"><label>Payment Date</label><input class="in" id="ePayD" type="date" value="${isNew ? esc(doc.date) : IX.today()}"></div>
         <div class="f"><label>Amount Received</label><input class="in" id="ePayAmt" type="number" step="any" placeholder="Full Amount"></div>
         <div class="f"><label>Method</label><select class="in" id="ePayM">${s.payMethods.map(x => `<option>${esc(x)}</option>`).join('')}</select></div>
         <div class="f"><label>Cash Tendered (Change Calc)</label><input class="in" id="eTender" type="number" step="any" value="${esc(doc.tendered || '')}"></div></div>
@@ -214,13 +215,18 @@ function openEditor(doc, isNew) {
   E('eType').onchange = e => { doc.type = e.target.value; if (isNew) { doc.number = IX.nextNumber(doc.type); E('eNum').value = doc.number; } syncType(); setParty(null); upd(); };
   E('eTerms').value = [0, 7, 14, 15, 30, 45, 60, 90].includes(+doc.termsDays) && doc.termsDays !== '' ? String(doc.termsDays) : 'custom';
   E('eTerms').onchange = e => { if (e.target.value !== 'custom') { doc.termsDays = +e.target.value; doc.due = IX.addDays(doc.date, doc.termsDays); E('eDue').value = doc.due; upd(); } };
-  E('eDate').onchange = e => { doc.date = e.target.value; if (E('eTerms').value !== 'custom') { doc.due = IX.addDays(doc.date, +E('eTerms').value); E('eDue').value = doc.due; } upd(); };
+  E('eDate').onchange = e => { if (isNew && E('ePayD').value === doc.date) E('ePayD').value = e.target.value; doc.date = e.target.value; if (E('eTerms').value !== 'custom') { doc.due = IX.addDays(doc.date, +E('eTerms').value); E('eDue').value = doc.due; } upd(); };
   E('eDue').onchange = e => { doc.due = e.target.value; E('eTerms').value = 'custom'; upd(); };
   [['eNum', 'number'], ['ePo', 'po'], ['eNotes', 'notes'], ['eTermsT', 'terms'], ['eSales', 'salesperson'], ['eShip', 'shipTo']].forEach(([id, k]) => E(id).addEventListener('input', e => { doc[k] = e.target.value; upd(); }));
   E('eShipT').onchange = e => { E('eShip').hidden = !e.target.checked; if (!e.target.checked) { doc.shipTo = ''; upd(); } };
   E('eDisc').oninput = e => { doc.discount = e.target.value; upd(); }; E('eDiscT').value = doc.discType || 'pct'; E('eDiscT').onchange = e => { doc.discType = e.target.value; upd(); };
   E('eShipAmt').oninput = e => { doc.shipping = e.target.value; upd(); };
   E('eIncl').onchange = e => { doc.taxInclusive = e.target.checked; upd(); }; E('eRound').onchange = e => { doc.roundTotal = e.target.checked; upd(); };
+  /* payments already received: every one keeps its own date, and can be corrected or removed */
+  const drawPays = () => { const list = IX.payList(doc); E('ePays').innerHTML = list.length ? list.map(p => `<div class="pay-row" data-pid="${p.id}"><input class="in sm" type="date" data-pk="date" aria-label="Payment Date" value="${esc(p.date || '')}" ${p.cn || p.for ? 'disabled' : ''}><input class="in sm" type="number" step="any" data-pk="amount" aria-label="Amount" value="${esc(num(p.amount))}" ${p.cn || p.for ? 'disabled' : ''}><span class="tag">${esc(p.method || 'Paid')}</span>${p.cn || p.for ? '' : '<button class="btn sm ghost" type="button" data-prm aria-label="Remove Payment"><svg class="i"><use href="#i-x"/></svg></button>'}</div>`).join('') : ''; };
+  E('ePays').addEventListener('input', e => { const r = e.target.closest('[data-pid]'); const p = r && doc.payments.find(x => x.id === r.dataset.pid); if (!p) return; if (e.target.dataset.pk === 'date') { if (e.target.value) p.date = e.target.value; } else p.amount = Math.max(0, num(e.target.value)); upd(); });
+  E('ePays').addEventListener('click', e => { if (!e.target.closest('[data-prm]')) return; const id = e.target.closest('[data-pid]').dataset.pid; doc.payments = doc.payments.filter(x => x.id !== id); drawPays(); upd(); });
+  E('ePayD').onchange = () => { E('ePaid').checked = true; }; E('ePayAmt').addEventListener('input', () => { if (num(E('ePayAmt').value) > 0) E('ePaid').checked = true; }); drawPays();
   E('eTender').oninput = e => { doc.tendered = e.target.value; upd(); };
 
   /* fees */
@@ -300,12 +306,13 @@ function openEditor(doc, isNew) {
 
   /* save */
   const collect = () => {
-    doc.items = doc.items.filter(i => String(i.name).trim() || num(i.price));
+    doc.items = doc.items.filter(i => String(i.name).trim() || num(i.price)); doc.payments = (doc.payments || []).filter(p => num(p.amount));
     if (!doc.items.length) { IX.toast('Add At Least One Item.', 'err'); doc.items.push(blankItem()); drawItems(); return false; }
     if (!String(doc.number).trim()) { IX.toast('Document Number Is Required.', 'err'); return false; }
     const dup = IX.S.docs.find(d => d.type === doc.type && d.number === doc.number && d.id !== doc.id); if (dup) { IX.toast('This Number Is Already Used.', 'err'); return false; }
     if (E('eRec').checked && doc.type === 'invoice') doc.recurring = { active: true, freq: E('eRecF').value, next: E('eRecN').value, end: E('eRecE').value }; else if (doc.recurring) doc.recurring.active = false;
-    if (t().pay && E('ePaid').checked) { const c = IX.calc(doc); const amt = num(E('ePayAmt').value) || c.due; if (amt > 0) { doc.payments = doc.payments || []; doc.payments.push({ id: IX.uid('p'), date: doc.date, amount: IX.round(Math.min(amt, Math.max(c.due, amt)), 4), method: E('ePayM').value, ref: '' }); } doc.payMethod = E('ePayM').value; }
+    IX.applyExchange(doc);
+    if (t().pay && E('ePaid').checked) { const c = IX.calc(doc); const amt = num(E('ePayAmt').value) || c.due; if (amt > 0) { doc.payments = doc.payments || []; doc.payments.push({ id: IX.uid('p'), date: E('ePayD').value || (isNew ? doc.date : IX.today()), amount: IX.round(Math.min(amt, Math.max(c.due, amt)), 4), method: E('ePayM').value, ref: '' }); } doc.payMethod = E('ePayM').value; }
     return true;
   };
   const doSave = async (mode) => {
@@ -317,7 +324,7 @@ function openEditor(doc, isNew) {
     if (doc.salesperson && !s.salespeople.includes(doc.salesperson)) { s.salespeople.push(doc.salesperson); IX.save('settings', s, true); }
     // negative stock guard
     if (!s.allowNegativeStock && T[doc.type].stock < 0 && doc.status !== 'draft') { const sm = IX.stockMap(); const old = isNew ? null : IX.get('docs', doc.id); for (const it of doc.items) { if (!it.pid) continue; const prev = old ? (old.items.find(x => x.pid === it.pid)?.qty || 0) : 0; if ((sm.get(it.pid) || 0) + num(prev) - num(it.qty) < 0) { IX.toast(`Not Enough Stock For ${it.name}.`, 'err'); return; } } }
-    const saved = IX.save('docs', doc); dirty = false; isNew = false;
+    const saved = IX.save('docs', doc); dirty = false; isNew = false; IX.settleExchange(saved);
     m.close(); IX.sfx('ok');
     if (IX.status(saved) === 'paid' && T[saved.type].pay) { IX.confetti(); IX.sfx('cash'); }
     IX.toast(`${T[saved.type].label} ${saved.number} Saved`);
@@ -397,14 +404,17 @@ IX.viewDoc = (id) => {
         </div></div>
         <div class="card"><h3 style="margin-bottom:10px">More Actions</h3><div style="display:grid;gap:8px">
           <button class="btn" data-a="dup"><svg class="i"><use href="#i-copy"/></svg>Duplicate</button>
-          ${d.type === 'invoice' ? `<button class="btn" data-a="credit">Create Credit Note / Return</button><button class="btn" data-a="delivery">Create Delivery Note</button>` : ''}
+          ${['invoice', 'receipt'].includes(d.type) && !d.void && d.status !== 'draft' ? `<button class="btn" data-a="return"><svg class="i"><use href="#i-return"/></svg>Return Or Warranty</button>` : ''}
+          ${d.type === 'invoice' ? `<button class="btn" data-a="credit">Create Credit Note</button><button class="btn" data-a="delivery">Create Delivery Note</button>` : ''}
           ${d.type === 'bill' ? `<button class="btn" data-a="preturn">Create Purchase Return</button>` : ''}
           ${['quote', 'proforma'].includes(d.type) ? `<div class="row"><button class="btn sm grow" data-a="accept">Mark Accepted</button><button class="btn sm grow danger" data-a="decline">Mark Declined</button></div>` : ''}
           ${d.status === 'draft' ? `<button class="btn" data-a="finalize">Finalize (Mark As Sent)</button>` : ''}
           ${!d.void ? `<button class="btn danger" data-a="void">Void Document</button>` : `<button class="btn" data-a="unvoid">Restore Document</button>`}
           <button class="btn danger" data-a="del"><svg class="i"><use href="#i-trash"/></svg>Delete</button>
         </div></div>
-        ${t.pay ? `<div class="card"><h3 style="margin-bottom:10px">Payments</h3>${(d.payments || []).length ? `<div class="timeline">${d.payments.map(pm => `<div><i></i><div class="grow"><b class="money">${esc(IX.money(pm.amount))}</b> · ${esc(pm.method || '')}<br><span class="dim">${esc(IX.fmtD(pm.date))}${pm.ref ? ' · ' + esc(pm.ref) : ''}</span></div><button class="btn sm ghost" data-delpay="${pm.id}" aria-label="Remove Payment"><svg class="i"><use href="#i-x"/></svg></button></div>`).join('')}</div>` : '<p class="dim" style="margin:0">No Payments Recorded Yet.</p>'}</div>` : ''}
+        ${t.pay ? `<div class="card"><h3 style="margin-bottom:10px">Payments</h3>${(d.payments || []).length ? `<div class="timeline">${IX.payList(d).map(pm => `<div><i></i><div class="grow"><b class="money">${esc(IX.money(pm.amount))}</b> · ${esc(pm.method || '')}<br><span class="dim">${esc(IX.fmtD(pm.date))}${pm.ref ? ' · ' + esc(pm.ref) : ''}</span></div><button class="btn sm ghost" data-delpay="${pm.id}" aria-label="Remove Payment"><svg class="i"><use href="#i-x"/></svg></button></div>`).join('')}</div><div class="sum-box" style="margin-top:12px"><div class="gt" style="font-size:16px"><span>Balance Due</span><span class="money">${esc(IX.money(c.due))}</span></div></div>` : '<p class="dim" style="margin:0">No Payments Recorded Yet.</p>'}</div>` : ''}
+        ${(() => { const cl = d.claims || [], rt = [...new Set((IX.returnsMap().get(d.id) || []).map(r => r.doc))]; if (!cl.length && !rt.length) return ''; const nm = c => esc((d.items.find(i => i.id === c.line) || {}).name || 'Item');
+          return `<div class="card"><h3 style="margin-bottom:10px">Returns & Warranty</h3><div class="timeline">${rt.map(r => `<div><i></i><div class="grow"><b>Returned</b> · ${esc(r.number)}<br><span class="dim">${esc(IX.fmtD(r.date))} · ${esc(IX.money(IX.calc(r).total))}</span></div></div>`).join('')}${cl.map(c => `<div><i></i><div class="grow"><b>${c.kind === 'repair' ? 'Repaired' : 'Replaced'}</b> · ${nm(c)}<br><span class="dim">${esc(IX.fmtD(c.date))}${c.kind === 'repair' && num(c.cost) ? ' · Cost ' + esc(IX.money(c.cost)) : ''}</span></div><button class="btn sm ghost" data-delclaim="${c.id}" aria-label="Remove"><svg class="i"><use href="#i-x"/></svg></button></div>`).join('')}</div></div>`; })()}
         <div class="card"><h3 style="margin-bottom:10px">History</h3><div class="timeline"><div><i></i><div>Created ${esc(new Date(d.createdAt || Date.now()).toLocaleString())}</div></div>${d.updatedAt && d.updatedAt !== d.createdAt ? `<div><i></i><div>Updated ${esc(new Date(d.updatedAt).toLocaleString())}</div></div>` : ''}${d.sentAt ? `<div><i></i><div>Printed / Sent ${esc(new Date(d.sentAt).toLocaleString())}</div></div>` : ''}${d.sourceId && IX.get('docs', d.sourceId) ? `<div><i></i><div>Created From ${esc(IX.get('docs', d.sourceId).number)}</div></div>` : ''}</div></div>
       </div></div>`;
     const ps = dr.querySelector('#vPS'), pw = dr.querySelector('#vPW');
@@ -416,6 +426,7 @@ IX.viewDoc = (id) => {
   dr.addEventListener('click', async e => {
     const dp = e.target.closest('[data-delpay]'); const d = IX.get('docs', id);
     if (dp) { if (await IX.confirm('Remove Payment?', 'This payment will be removed from the document.', 'Remove')) { d.payments = d.payments.filter(x => x.id !== dp.dataset.delpay); IX.save('docs', d); } return; }
+    const dc = e.target.closest('[data-delclaim]'); if (dc) { await IX.removeClaim(id, dc.dataset.delclaim); return; }
     const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
     if (a === 'close') close();
     else if (a === 'edit') { close(); IX.editDoc(id); }
@@ -430,14 +441,15 @@ IX.viewDoc = (id) => {
     else if (a === 'dup') { close(); IX.duplicate(d); }
     else if (a === 'convert') { d.converted = true; d.status = 'accepted'; IX.save('docs', d); close(); IX.duplicate(d, 'invoice'); }
     else if (a === 'convertbill') { d.converted = true; IX.save('docs', d); close(); IX.duplicate(d, 'bill'); }
+    else if (a === 'return') { close(); IX.go('returns-' + id); }
     else if (a === 'credit') { close(); IX.duplicate(d, 'credit'); }
     else if (a === 'delivery') { close(); IX.duplicate(d, 'delivery'); }
     else if (a === 'preturn') { close(); IX.duplicate(d, 'preturn'); }
     else if (a === 'accept' || a === 'decline') { d.status = a === 'accept' ? 'accepted' : 'declined'; IX.save('docs', d); IX.toast('Status Updated'); }
     else if (a === 'finalize') { d.status = 'sent'; IX.save('docs', d); }
-    else if (a === 'void') { if (await IX.confirm('Void This Document?', 'It stays in your records but no longer counts in totals or stock.', 'Void')) { d.void = true; IX.save('docs', d); } }
+    else if (a === 'void') { if (await IX.confirm('Void This Document?', 'It stays in your records but no longer counts in totals or stock.', 'Void')) { IX.undoReturn(d); d.void = true; IX.save('docs', d); } }
     else if (a === 'unvoid') { d.void = false; IX.save('docs', d); }
-    else if (a === 'del') { if (await IX.confirm('Delete Permanently?', `${t.label} ${d.number} will be deleted. This cannot be undone — consider Void instead.`, 'Delete')) { IX.remove('docs', id); close(); IX.toast('Deleted'); } }
+    else if (a === 'del') { if (await IX.confirm('Delete Permanently?', `${t.label} ${d.number} will be deleted. This cannot be undone — consider Void instead.`, 'Delete')) { IX.undoReturn(d); IX.remove('docs', id); close(); IX.toast('Deleted'); } }
   });
   draw(d);
 };
@@ -493,7 +505,7 @@ IX.runRecurring = () => {
   for (const d of IX.S.docs.slice()) {
     const r = d.recurring; if (!r || !r.active || !r.next) continue; let guard = 0;
     while (r.next <= t && (!r.end || r.next <= r.end) && guard++ < 24) {
-      const n = IX.clone(d); n.id = ''; delete n.createdAt; n.number = IX.nextNumber('invoice', false); n.date = r.next; n.due = IX.addDays(r.next, d.termsDays ?? IX.S.settings.termsDays); n.payments = []; n.recurring = null; n.sourceId = d.id; n.status = 'sent'; n.auto = true;
+      const n = IX.clone(d); n.id = ''; delete n.createdAt; n.number = IX.nextNumber('invoice', false); n.date = r.next; n.due = IX.addDays(r.next, d.termsDays ?? IX.S.settings.termsDays); n.payments = []; n.recurring = null; delete n.claims; for (const it of n.items || []) delete it.pcs; n.sourceId = d.id; n.status = 'sent'; n.auto = true;
       IX.save('docs', n, true); made++;
       r.next = r.freq === 'weekly' ? IX.addDays(r.next, 7) : r.freq === 'quarterly' ? IX.addMonths(r.next, 3) : r.freq === 'yearly' ? IX.addMonths(r.next, 12) : IX.addMonths(r.next, 1);
     }

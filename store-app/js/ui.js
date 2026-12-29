@@ -163,7 +163,7 @@ IX.render = () => {
   const old = $('#view'); const v = old.cloneNode(false); v.classList.remove('view-in'); old.replaceWith(v); /* fresh element: drops every listener the previous page added */
   v.innerHTML = ''; IX.onData = null; fn(v); v.classList.add('view-in');
   IX.countUp(v); IX.tilt(v);
-  $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === name));
+  $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === (name === 'investor' ? 'investors' : name)));
   $$('#tabbar [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === name || (a.dataset.tab === 'invoices' && /^(quotes|recurring|payments)$/.test(name)) || (a.dataset.tab === 'more' && !/^(dashboard|invoices|quotes|recurring|payments|pos)$/.test(name))));
   IX.closeSide && IX.closeSide(); window.scrollTo(0, 0);
   IX.updateBadges();
@@ -171,7 +171,7 @@ IX.render = () => {
 
 const NAV = [
   ['', [['dashboard', 'Dashboard', 'home']]],
-  ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['payments', 'Payments', 'cash']]],
+  ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['returns', 'Return Or Warranty', 'return'], ['payments', 'Payments', 'cash']]],
   ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
   ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['investors', 'Investors', 'users'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
   ['Insights', [['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']]],
@@ -207,7 +207,7 @@ IX.palette = () => {
     ['New Invoice', 'Alt+N', () => IX.newDoc('invoice')], ['New Quotation', 'Alt+Q', () => IX.newDoc('quote')], ['New Sales Receipt', '', () => IX.newDoc('receipt')],
     ['New Proforma Invoice', '', () => IX.newDoc('proforma')], ['New Credit Note', '', () => IX.newDoc('credit')], ['New Delivery Note', '', () => IX.newDoc('delivery')],
     ['New Purchase Order', '', () => IX.newDoc('po')], ['New Purchase Bill', '', () => IX.newDoc('bill')], ['New Customer', 'Alt+C', () => IX.editParty('customers')],
-    ['New Product', 'Alt+P', () => IX.editProduct()], ['Bulk Add Products', 'Alt+B', () => IX.bulkAddProducts && IX.bulkAddProducts()], ['New Investor', '', () => IX.editInvestor && IX.editInvestor()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
+    ['New Product', 'Alt+P', () => IX.editProduct()], ['Bulk Add Products', 'Alt+B', () => IX.bulkAddProducts && IX.bulkAddProducts()], ['Return Or Warranty', '', () => IX.go('returns')], ['New Investor', '', () => IX.editInvestor && IX.editInvestor()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
     ...['dashboard', 'invoices', 'quotes', 'recurring', 'payments', 'customers', 'suppliers', 'products', 'categories', 'investors', 'purchases', 'expenses', 'reports', 'settings'].map(r => ['Go To ' + r[0].toUpperCase() + r.slice(1), '', () => IX.go(r)]),
     ['Backup Data (JSON)', '', () => IX.backup()], ['Thermal Printer Settings', '', () => { location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 50); }]
   ];
@@ -239,6 +239,7 @@ IX.pill = s => `<span class="pill ${s}">${esc(IX.statusLabel(s))}</span>`;
 /* ---------- Tick-to-select + bulk actions for any list (tables and product cards) ---------- */
 IX.removeMany = (kind, ids) => {
   const set = new Set(ids); const gone = IX.S[kind].filter(x => set.has(x.id)); if (!gone.length) return [];
+  if (kind === 'docs') gone.forEach(IX.undoReturn);
   IX.S[kind] = IX.S[kind].filter(x => !set.has(x.id)); IX.bump(kind === 'products');
   for (const o of gone) IX.Store.queue(kind, o, true); IX.Store.saveLocal(); IX.Store.emit(kind); return gone;
 };
