@@ -17,6 +17,7 @@ jobs:
           $exe = Get-ChildItem desktop/dist/win-unpacked/*.exe | Select-Object -First 1
           Start-Process $exe.FullName -ArgumentList '--remote-debugging-port=9333'
           node t/win.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: winshots, path: '*.png' }
+      - shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in '1-qr','2-added') { $i=[Drawing.Image]::FromFile((Resolve-Path "$n.png")); $o=Join-Path (Get-Location) "$n.jpg"; $i.Save($o,[Drawing.Imaging.ImageFormat]::Jpeg); $b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($o)); for ($k=0;$k -lt $b.Length;$k+=1000) { "IMG $n " + $b.Substring($k,[Math]::Min(1000,$b.Length-$k)) } }
