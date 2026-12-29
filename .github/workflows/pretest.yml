@@ -14,3 +14,6 @@ jobs:
           foreach ($r in 'HKCU','HKLM') { Get-ItemProperty "${r}:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue | Where-Object DisplayName -like '*INVOXA*' | ForEach-Object { "REG $r $($_.DisplayName) | $($_.UninstallString) | $($_.InstallLocation)" } }
           Get-ChildItem C:\Users,"$env:ProgramFiles","${env:ProgramFiles(x86)}" -Recurse -Filter 'INVOXA*' -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { "FILE " + $_.FullName }
           "LAD $env:LOCALAPPDATA"
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\INVOXA Invoice Studio" -Force -ErrorAction Continue | Select-Object -First 30 | ForEach-Object { "DIR $($_.Name) $($_.Length)" }
+          "PROG " + ((Get-ChildItem "$env:LOCALAPPDATA\Programs" -Force).Name -join ',')
+          Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { "DEF $($_.Resources)" }
