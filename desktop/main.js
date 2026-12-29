@@ -1,5 +1,5 @@
 // INVOXA Invoice Studio — Windows desktop shell (Electron) · Made by NEXORA LLC
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, dialog, shell, Menu, nativeTheme, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -44,7 +44,7 @@ function createWindow() {
   const tellFull = () => { try { win.webContents.send('win:full', win.isFullScreen()); } catch (e) {} };
   win.on('enter-full-screen', tellFull); win.on('leave-full-screen', tellFull);
   const saveState = () => { if (!win || win.isDestroyed()) return; const b = win.getNormalBounds(); fs.writeFileSync(WIN_FILE, JSON.stringify({ ...b, max: win.isMaximized(), full: win.isFullScreen() })); };
-  win.on('close', saveState);
+  win.on('close', saveState); win.on('closed', () => { if (waWin && !waWin.isDestroyed()) waWin.destroy(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^(https?|mailto):/.test(url)) shell.openExternal(url); } });
 }
@@ -222,7 +222,7 @@ foreach ($p in [IO.File]::ReadAllLines($List, [Text.Encoding]::UTF8)) { if ($p) 
 for ($i = 0; $i -lt 5; $i++) { try { [System.Windows.Forms.Clipboard]::SetFileDropList($c); break } catch { if ($i -eq 4) { throw }; Start-Sleep -Milliseconds 150 } }
 [Console]::Out.Write('OK')
 `;
-ipcMain.handle('wa:copy', async (e, paths) => {
+async function copyFiles(paths) {
   try {
     if (process.platform !== 'win32') return { ok: false, error: 'Copying Files Works On Windows' };
     const root = path.resolve(WA_DIR()) + path.sep; // only the files INVOXA made for WhatsApp
@@ -235,12 +235,72 @@ ipcMain.handle('wa:copy', async (e, paths) => {
     try { fs.unlinkSync(txt); } catch (_) {}
     return out === 'OK' ? { ok: true, count: list.length } : { ok: false, error: out.split('\n')[0].slice(0, 200) };
   } catch (x) { return { ok: false, error: String(x && x.message || x) }; }
-});
-ipcMain.handle('wa:chat', async (e, { phone, text }) => {
+}
+async function openChat({ phone, text }) {
   const q = `send?phone=${String(phone).replace(/\D/g, '')}&text=${encodeURIComponent(String(text || ''))}`;
   let hasApp = false; try { hasApp = !!app.getApplicationNameForProtocol('whatsapp://'); } catch (x) {}
   if (hasApp) { try { await shell.openExternal('whatsapp://' + q); return 'app'; } catch (x) { /* fall through to WhatsApp Web */ } }
   await shell.openExternal('https://web.whatsapp.com/' + q); return 'web';
+}
+/* ---- WhatsApp inside INVOXA: the real web.whatsapp.com in its own window. The user links it once with the QR code and
+   Windows keeps the login. INVOXA only pastes the files the user chose; it never presses Send and reads no messages. ---- */
+const WA_URL = 'https://web.whatsapp.com/'; const WA_BAR = 76;
+let waWin = null, waView = null, waJob = null, waState = 'loading', waTimer = null, waSince = 0;
+const waTell = (s) => { waState = s; if (waWin && !waWin.isDestroyed()) waWin.webContents.send('wa:state', { state: s, files: waJob ? waJob.paths.map(p => path.basename(p)) : null }); };
+const waLink = (j) => !j ? WA_URL : WA_URL + 'send?' + (j.phone ? `phone=${j.phone}&` : '') + `text=${encodeURIComponent(j.text)}`;
+function waLoad() { waSince = Date.now(); waTell('loading'); waView.setVisible(true); waView.webContents.loadURL(waLink(waJob)).catch(() => {}); }
+async function waAdd() {
+  if (!waJob || !waView) return; const j = waJob;
+  const r = await copyFiles(j.paths); if (!r.ok) { dialog.showErrorBox('INVOXA', r.error || 'Files Could Not Be Copied'); return; }
+  if (j !== waJob || !waView) return;
+  waWin.focus(); waView.webContents.focus();
+  await waView.webContents.executeJavaScript(`(()=>{const e=document.querySelector('footer [contenteditable="true"]');if(e)e.focus();return !!e})()`).catch(() => {});
+  waView.webContents.paste(); j.added = true; waTell('added');
+}
+async function waLook() { // only asks: is the QR showing, is the chat list there, is a chat open
+  if (!waView || waView.webContents.isLoading() || waState === 'offline' || Date.now() - waSince < 1500) return;
+  const v = waView, j = waJob, since = waSince; const s = await v.webContents.executeJavaScript(`({list:!!document.querySelector('#pane-side,#side'),box:!!document.querySelector('footer [contenteditable="true"]'),qr:!!document.querySelector('canvas')})`).catch(() => null);
+  if (!s || v !== waView || j !== waJob || since !== waSince) return;
+  if (s.box || s.list) {
+    if (!j) { if (waState !== 'ready') waTell('ready'); return; }
+    if (j.added || j.busy) return;
+    if (s.box) { j.busy = true; await new Promise(r => setTimeout(r, 700)); if (j === waJob) await waAdd(); j.busy = false; return; }
+    if (j.sawQr) { j.sawQr = false; waLoad(); return; } // just linked: open the customer's chat now
+    if (waState !== 'pick') waTell(j.phone ? 'loading' : 'pick');
+    if (j.phone && ++j.wait > 12) { j.phone = ''; waTell('pick'); }
+  } else if (s.qr) { if (j) j.sawQr = true; if (waState !== 'qr') waTell('qr'); }
+}
+function waWindow() {
+  if (waWin && !waWin.isDestroyed()) { if (waWin.isMinimized()) waWin.restore(); waWin.show(); waWin.focus(); return; }
+  const b = win.getBounds();
+  waWin = new BrowserWindow({ parent: win, width: Math.min(1280, b.width - 60), height: Math.min(860, b.height - 60), minWidth: 860, minHeight: 560, title: 'INVOXA WhatsApp', backgroundColor: '#f4f6f5', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'build', 'icon.ico'), webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+  waWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); waWin.webContents.on('will-navigate', e => e.preventDefault());
+  const ses = session.fromPartition('persist:whatsapp'); ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|invoxa|INVOXA[^/]*)\/\S+/gi, ''));
+  const allow = ['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'persistent-storage'];
+  ses.setPermissionRequestHandler((wc, p, cb) => cb(allow.includes(p))); ses.setPermissionCheckHandler((wc, p) => allow.includes(p));
+  waView = new WebContentsView({ webPreferences: { session: ses, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true } });
+  waWin.contentView.addChildView(waView);
+  const size = () => { if (!waWin || waWin.isDestroyed() || !waView) return; const [w, h] = waWin.getContentSize(); waView.setBounds({ x: 0, y: WA_BAR, width: w, height: Math.max(0, h - WA_BAR) }); };
+  size(); waWin.on('resize', size);
+  const wc = waView.webContents;
+  wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, url) => { let h = ''; try { h = new URL(url).hostname; } catch (x) {} if (h !== 'web.whatsapp.com') { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
+  wc.on('did-fail-load', (e, code, d, u, main) => { if (main && code !== -3 && waView) { waView.setVisible(false); waTell('offline'); } });
+  waTimer = setInterval(waLook, 900);
+  waWin.on('closed', () => { clearInterval(waTimer); const v = waView; waView = null; waWin = null; waJob = null; try { v.webContents.close(); } catch (x) {} if (win && !win.isDestroyed()) win.focus(); });
+  waWin.loadFile(path.join(__dirname, 'app', 'wa.html'));
+}
+ipcMain.handle('wa:open', (e, o) => {
+  const had = !!waWin; const paths = o && Array.isArray(o.paths) ? o.paths.map(String) : [];
+  waJob = paths.length ? { phone: String(o.phone || '').replace(/\D/g, ''), text: String(o.text || ''), paths, wait: 0 } : null;
+  waWindow(); if (!had || waJob) waLoad(); return true;
+});
+ipcMain.handle('wa:cmd', async (e, c) => {
+  if (!waWin || e.sender !== waWin.webContents) return false;
+  if (c === 'hello') waTell(waState); else if (c === 'retry') waLoad(); else if (c === 'add') await waAdd(); else if (c === 'close') waWin.close();
+  else if (c === 'external' && waJob) { const r = await copyFiles(waJob.paths); if (r.ok) await openChat(waJob); }
+  return true;
 });
 ipcMain.handle('print:pdf', async (e, o) => {
   try {

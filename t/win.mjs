@@ -1,4 +1,20 @@
-import { page, SEED } from './lib.mjs';
+import { page, SEED } from './lib.mjs'; import { execFileSync } from 'node:child_process';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const desk = f => execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;[Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size);$i.Save((Join-Path (Get-Location) '${f}'))`]);
 const J = await page(9333, 'index.html'); console.log('docs', await J(SEED));
-for (let i = 0; i < 60; i++) { const s = await J(`(document.querySelector('.wa-steps')||document.querySelector('.wa-err:not([hidden])')||{}).innerText||''`); if (s) { console.log('SCREEN:', s.replace(/\n/g, ' | ')); break; } await new Promise(r => setTimeout(r, 500)); }
+const B = await page(9333, 'wa.html'); const st = async () => (await B(`document.getElementById('st').innerText+' ## '+[...document.querySelectorAll('button')].filter(x=>!x.hidden).map(x=>x.innerText).join(',')`)).replace(/\n/g, ' | ');
+const until = async (t, n = 60) => { let s = ''; for (let i = 0; i < n; i++) { s = await st().catch(e => String(e)); if (s.includes(t)) return 'OK ' + s; await wait(700); } return 'NOT REACHED ' + t + ' :: ' + s; };
+console.log('1', await until('Scan The QR')); await wait(1500); desk('1-qr.png');
+let W = await page(9333, 'web.whatsapp.com'); console.log('ua', await W('navigator.userAgent')); console.log('body', (await W('document.body.innerText')).slice(0, 300).replace(/\n/g, ' | '));
+await W(`document.body.insertAdjacentHTML('beforeend','<div id="side">x</div>');1`); await wait(6000);
+W = await page(9333, 'web.whatsapp.com'); console.log('2 reopened after linking', await W('location.href'), '|', await W('performance.now()|0'));
+console.log('2b', await until('Scan The QR'));
+W = await page(9333, 'web.whatsapp.com'); await W(`window.got=[];document.body.innerHTML='<div id="side">chats</div><footer><div contenteditable="true" style="min-height:40px">.</div></footer>';addEventListener('paste',e=>{window.got.push([...e.clipboardData.files].map(f=>f.name+' '+f.type+' '+f.size))},true);1`);
+console.log('3', await until('Files Added')); await wait(1000); console.log('3 pasted', await W('JSON.stringify(window.got)')); await wait(4000); console.log('3 pasted once', await W('window.got.length'));
+await B(`document.getElementById('add').click()`); await wait(4000); console.log('4 add button', await W('window.got.length')); desk('2-added.png');
+await B(`document.getElementById('close').click()`).catch(() => {}); await wait(1500);
+// no number: contact picker link
+await J(`IX.sendWhatsApp('d1');document.querySelector('#waN').value='';document.querySelector('#waGo').click();1`); await wait(9000); W = await page(9333, 'web.whatsapp.com'); console.log('5 no number', await W('location.href'));
+const B2 = await page(9333, 'wa.html'); await B2(`document.getElementById('close').click()`).catch(() => {}); await wait(1500);
+await J(`document.querySelector('[data-wanav]').click();1`); await wait(8000); const B3 = await page(9333, 'wa.html'); console.log('6 menu', (await B3(`document.getElementById('st').innerText`)).replace(/\n/g, ' | '));
 process.exit(0);

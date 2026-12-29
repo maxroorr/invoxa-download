@@ -171,7 +171,7 @@ IX.render = () => {
 
 const NAV = [
   ['', [['dashboard', 'Dashboard', 'home']]],
-  ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['returns', 'Return Or Warranty', 'return'], ['payments', 'Payments', 'cash']]],
+  ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['returns', 'Return Or Warranty', 'return'], ['payments', 'Payments', 'cash'], ...(window.native && window.native.waOpen ? [['whatsapp', 'WhatsApp', 'whatsapp']] : [])]],
   ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
   ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['investors', 'Investors', 'users'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
   ['Insights', [['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']]],
@@ -179,7 +179,7 @@ const NAV = [
 ];
 IX.buildNav = () => {
   $('#nav').innerHTML = NAV.map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
-    `<a class="nav-a" href="#${r}" data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('');
+    `<a class="nav-a" ${r === 'whatsapp' ? 'href="#" data-wanav' : `href="#${r}"`} data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('');
   const A = IX.Account; if (A && A.me && A.me.user && A.me.user.role === 'admin' && A.addAdminNav) A.addAdminNav();
 };
 IX.alerts = () => IX.memo('alerts' + IX.today(), alertsRaw);

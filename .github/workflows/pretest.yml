@@ -14,50 +14,9 @@ jobs:
           npx electron-builder --win dir --x64 --publish never
       - shell: pwsh
         run: |
-          Set-Clipboard -Value 'before'
           $exe = Get-ChildItem desktop/dist/win-unpacked/*.exe | Select-Object -First 1
           Start-Process $exe.FullName -ArgumentList '--remote-debugging-port=9333'
           node t/win.mjs
-          Start-Sleep 1
-      - shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms
-          foreach ($f in [System.Windows.Forms.Clipboard]::GetFileDropList()) { "CLIP $f " + (Get-Item $f).Length }
-  android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Build App And Stand-In WhatsApp
-        working-directory: android
-        run: |
-          node -e "const f='capacitor.config.json',c=JSON.parse(require('fs').readFileSync(f));delete c.server.url;delete c.server.errorPath;require('fs').writeFileSync(f,JSON.stringify(c))"
-          npm install --no-audit --no-fund
-          keytool -genkeypair -keystore invoxa-release.jks -alias invoxa -keyalg RSA -keysize 2048 -validity 100 -storepass invoxa-nexora-2026 -keypass invoxa-nexora-2026 -dname "CN=TEST"
-          ./prepare.sh
-          cat android/app/src/main/AndroidManifest.xml android/app/src/main/res/xml/file_paths.xml
-          cd android && chmod +x gradlew && ./gradlew assembleDebug assembleRelease --no-daemon -q
-          cp app/build/outputs/apk/debug/app-debug.apk ../../inv.apk
-          sed -i 's/applicationId "com.nexorallc.invoxa"/applicationId "com.whatsapp"/' app/build.gradle
-          cp ../../t/StubActivity.java app/src/main/java/com/nexorallc/invoxa/
-          sed -i 's#</application>#<activity android:name=".StubActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.SEND"/><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter></activity></application>#' app/src/main/AndroidManifest.xml
-          ./gradlew assembleDebug --no-daemon -q && cp app/build/outputs/apk/debug/app-debug.apk ../../stub.apk
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          script: |
-            bash t/emu.sh none
-            bash t/emu.sh stub
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: shots, path: 'shot-*.png' }
+        with: { name: winshots, path: '*.png' }

@@ -1,5 +1,5 @@
 /* Send On WhatsApp: thermal slip (picture), A4 invoice and quotation (PDF), one or several at once.
-   Windows app: files are copied and the chat opens, the user pastes. Android app: WhatsApp opens with the files attached.
+   Windows app: WhatsApp opens inside INVOXA (linked once by QR) and the files are added to the chat. Android app: WhatsApp opens with the files attached.
    Phone browser: share sheet. Computer browser: picture is copied, PDFs are downloaded. */
 {
 const IX = window.IX; const { esc } = IX; const T = IX.DOC_TYPES;
@@ -68,11 +68,11 @@ IX.sendWhatsApp = (id) => {
   const d = IX.get('docs', id); if (!d) return;
   const s = IX.S.settings, kinds = IX.waKinds(d), p = IX.party(d) || {};
   let sel = (Array.isArray(s.waSend) ? s.waSend : ['slip']).filter(k => kinds.some(x => x[0] === k)); if (!sel.length) sel = ['slip'];
-  const onPhone = apkShare() || phoneShare(); const text = IX.waText(d);
+  const onPhone = apkShare() || phoneShare(), inApp = !!(IX.native && IX.waDesktop); const text = IX.waText(d);
   const m = IX.modal({ title: 'Send On WhatsApp', size: 'wide', cls: 'wa', body: `<div class="wa-sub">${esc(d.number)}${p.name ? ', ' + esc(p.name) : ''}</div><div class="wa-grid"><div class="wa-l">
       <div class="f"><label for="waN">Customer WhatsApp Number</label><input class="in" id="waN" type="tel" inputmode="tel" autocomplete="off" placeholder="03XX XXXXXXX" value="${esc(p.phone || '')}"></div>
       <div class="f"><label>What Do You Want To Send?</label><div class="wa-opts">${kinds.map(([k, n, x]) => `<label class="wa-opt"><input type="checkbox" data-k="${k}" ${sel.includes(k) ? 'checked' : ''}><span><b>${esc(n)}</b><small>${esc(x)}</small></span></label>`).join('')}</div></div>
-      <div class="wa-err" role="alert" hidden></div>${onPhone ? '<div class="dim" style="font-size:13px">WhatsApp Opens With The Files Attached. Pick The Customer And Press Send.</div>' : ''}</div>
+      <div class="wa-err" role="alert" hidden></div>${onPhone || inApp ? `<div class="dim" style="font-size:13px">${onPhone ? 'WhatsApp Opens With The Files Attached. Pick The Customer And Press Send.' : 'Leave The Number Empty To Choose From Your WhatsApp Contacts.'}</div>` : ''}</div>
       <div class="wa-r"><div class="f"><label>Customer Will Receive</label><div class="wa-chat"><div class="wa-slip" data-p="slip"><div></div></div>${kinds.filter(k => k[0] !== 'slip').map(([k]) => `<div class="wa-pdf ${k}" data-p="${k}"><i>PDF</i><span>${esc(file(d, k))}</span></div>`).join('')}<div class="wa-msg">${esc(text)}</div></div></div></div></div>`,
     foot: `<button class="btn" data-c>Cancel</button><button class="btn primary" id="waGo">${ico('whatsapp')}<span></span></button>` });
   const $m = q => m.querySelector(q); const go = $m('#waGo'); let busy = false;
@@ -86,7 +86,7 @@ IX.sendWhatsApp = (id) => {
   go.onclick = async () => {
     if (busy) return; const raw = $m('#waN').value.trim();
     if (!sel.length) return err('Choose At Least One Thing To Send.');
-    if (!goodNumber(raw) && !(onPhone && !raw)) { $m('#waN').focus(); return err('Enter The Customer WhatsApp Number.'); }
+    if (!goodNumber(raw) && !((onPhone || inApp) && !raw)) { $m('#waN').focus(); return err('Enter The Customer WhatsApp Number.'); }
     busy = true; go.disabled = true; go.lastElementChild.textContent = 'Preparing…';
     try {
       const num = IX.waNumber(raw);
@@ -104,7 +104,7 @@ IX.sendWhatsApp = (id) => {
 
 /* ---------- step 2: hand over to WhatsApp ---------- */
 async function deliver(d, sel, num, text) {
-  if (IX.native && IX.waDesktop) return { steps: 'paste', ...(await IX.waDesktop(d, sel.map(k => ({ kind: k, name: file(d, k), html: k === 'slip' ? '' : htmlFor(d, k) })), num, text)) };
+  if (IX.native && IX.waDesktop) return IX.waDesktop(d, sel.map(k => ({ kind: k, name: file(d, k), html: k === 'slip' ? '' : htmlFor(d, k) })), num, text);
   if (apkShare()) {
     const fs = await makeFiles(d, sel); const files = []; for (const f of fs) files.push({ name: f.name, type: f.type, data: await b64(f) });
     await cap().nativePromise('WaShare', 'share', { files, text }); return true;
@@ -130,16 +130,14 @@ function ready(d, raw, sel, r) {
   const step = (i, t, x, on) => `<li><i class="${on ? 'on' : ''}">${i}</i><span><b>${t}</b><small>${x}</small></span></li>`;
   const open = `<a class="btn sm primary" id="waOpen" target="_blank" rel="noopener" href="${esc(r.url || '')}">Open Chat</a>`;
   const paste = [step(2, 'Press <kbd>Ctrl</kbd> + <kbd>V</kbd>', n > 1 ? 'The Files Appear In The Chat.' : 'The File Appears In The Chat.'), step(3, 'Press <kbd>Enter</kbd>', 'The Customer Gets It. If The Message Is Still In The Box, Press Enter Once More.')].join('');
-  const list = r.steps === 'paste' ? step(1, r.opened === 'web' ? 'WhatsApp Web Is Opening' : 'WhatsApp Chat Is Opening', `${many} Copied: ${esc(names)}`, 1) + paste
-    : r.steps === 'webpaste' ? step(1, 'Open The Chat ' + open, `The Slip Is Copied.`, 1) + paste
+  const list = r.steps === 'webpaste' ? step(1, 'Open The Chat ' + open, `The Slip Is Copied.`, 1) + paste
     : r.steps === 'share' ? step(1, 'Files Are Ready', esc(names), 1)
     : step(1, 'Open The Chat ' + open, `${many} In Your Downloads: ${esc(names)}`, 1) + step(2, 'Attach The Files', 'Drag Them From Downloads Into The Chat.') + step(3, 'Press <kbd>Enter</kbd>', 'The Customer Gets Them.');
-  const m = IX.modal({ title: 'Ready To Send', cls: 'wa', body: `<div class="wa-sub">${esc([raw, p.name].filter(Boolean).join(', '))}</div><ol class="wa-steps">${list}</ol><div class="row" style="margin-top:18px">${r.steps === 'share' ? '' : `<button class="btn" id="waCopy">${r.steps === 'webfiles' ? 'Download Again' : 'Copy Files Again'}</button>`}${r.steps === 'paste' ? '<button class="btn" id="waChat">Open Chat Again</button>' : ''}</div>`,
+  const m = IX.modal({ title: 'Ready To Send', cls: 'wa', body: `<div class="wa-sub">${esc([raw, p.name].filter(Boolean).join(', '))}</div><ol class="wa-steps">${list}</ol><div class="row" style="margin-top:18px">${r.steps === 'share' ? '' : `<button class="btn" id="waCopy">${r.steps === 'webfiles' ? 'Download Again' : 'Copy Files Again'}</button>`}</div>`,
     foot: `<button class="btn" data-b>Back</button>${r.steps === 'share' ? `<button class="btn primary" id="waShare">${ico('whatsapp')}Open WhatsApp</button>` : '<button class="btn primary" data-ok>Done</button>'}` });
   const on = (q, f) => { const e = m.querySelector(q); if (e) e.onclick = f; };
   on('[data-b]', () => { m.close(); IX.sendWhatsApp(d.id); }); on('[data-ok]', () => m.close());
   on('#waCopy', async () => { try { await r.again(); if (r.steps !== 'webfiles') IX.toast('Copied. Press Ctrl + V In The Chat.'); } catch (e) { IX.toast('Copy Did Not Work: ' + (e && e.message || e), 'err'); } });
-  on('#waChat', () => r.chat());
   on('#waShare', async () => { try { await navigator.share({ files: r.files, text: r.text }); m.close(); } catch (e) { if (!e || e.name !== 'AbortError') IX.toast('Sharing Did Not Work On This Phone.', 'err'); } });
 }
 
