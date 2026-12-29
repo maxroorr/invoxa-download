@@ -62,4 +62,4 @@ jobs:
           $f = Get-ChildItem desktop/dist -Filter *.appx | Select-Object -First 1
           Copy-Item $f.FullName "INVOXA-Invoice-Studio-$v.msix"
           gh release delete "store-v$v" --yes --cleanup-tag 2>$null
-          gh release create "store-v$v" "INVOXA-Invoice-Studio-$v.msix" --title "INVOXA $v (Microsoft Store)" --notes "MSIX package for the Microsoft Store (with Microsoft Store purchases)." --target $env:GITHUB_SHA
+          gh release create "store-v$v" "INVOXA-Invoice-Studio-$v.msix" --title "INVOXA $v (Microsoft Store)" --notes "MSIX package for the Microsoft Store (with Microsoft Store purchases)." --target $env:GITHUB_SHA --latest=false
