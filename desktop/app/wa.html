@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'"><title>INVOXA WhatsApp</title>
+<link rel="stylesheet" href="css/fonts.css">
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;background:#f4f6f5;color:#101a16;font:14px Inter,system-ui,sans-serif}
+#bar{height:76px;display:flex;align-items:center;gap:16px;padding:0 18px;background:#fff;border-bottom:1px solid #e6ebe8}
+#st{flex:1;min-width:0}#st b{display:block;font-size:16px}#st span{display:block;margin-top:3px;color:#4c5a54;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{flex:none;width:12px;height:12px;border-radius:50%;background:#d48a00}.ok .dot{background:#0a9d61}.bad .dot{background:#e5482f}
+button{flex:none;min-height:44px;padding:0 18px;border:1px solid #d6dfda;border-radius:12px;background:#fff;color:#101a16;font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+button.p{border-color:#077e4d;background:#0a8553;color:#fff}button:focus-visible{outline:3px solid #a9dcc6}[hidden]{display:none!important}
+#off{padding:90px 24px;text-align:center;color:#4c5a54}
+</style></head>
+<body><div id="bar"><i class="dot"></i><div id="st" role="status"><b></b><span></span></div>
+<button id="retry" hidden>Try Again</button><button id="add" class="p" hidden>Add Files</button><button id="ext" hidden>Use WhatsApp App Instead</button><button id="close">Close</button></div>
+<div id="off">WhatsApp Is Loading…</div><script src="js/wa.js"></script></body></html>

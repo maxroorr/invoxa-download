@@ -42,13 +42,14 @@ function docList(v, types, opt) {
     IX.countUp($('#sum', v));
     $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr>${[['num', 'Number'], ['party', opt.party || 'Customer'], ['date', 'Date'], ['due', 'Due'], ['', 'Status'], ['total', 'Total', 'r'], ['bal', 'Balance', 'r']].map(([k, l, c]) => { const [sk, sd] = sort.split(':'); return k ? `<th class="sortable ${c || ''} ${sk === k ? 'on' : ''}" data-sort="${k}">${esc(l)}<span class="sa">${sk === k ? (sd === 'asc' ? '▲' : '▼') : '↕'}</span></th>` : `<th>${esc(l)}</th>`; }).join('')}<th></th></tr></thead><tbody>
       ${list.slice(0, limit).map(d => { const c = IX.calc(d); const st = IX.status(d); return `<tr class="click" data-id="${d.id}"><td><b>${esc(d.number)}</b>${types.length > 1 ? `<br><span class="tag">${esc(T[d.type].label)}</span>` : ''}${d.recurring?.active ? ' <span class="tag">Recurring</span>' : ''}</td><td>${esc(IX.party(d).name || '—')}</td><td>${esc(IX.fmtD(d.date, 'DD MMM YYYY'))}</td><td>${d.due ? esc(IX.fmtD(d.due, 'DD MMM YYYY')) : '—'}</td><td>${IX.pill(st)}</td><td class="r money">${esc(IX.money(c.total))}</td><td class="r money">${T[d.type].pay ? esc(IX.money(c.due)) : '—'}</td>
-        <td class="r"><button class="btn sm ghost" data-quick="${d.id}" aria-label="Quick Actions"><svg class="i"><use href="#i-dots"/></svg></button></td></tr>`; }).join('')}
+        <td class="r" style="white-space:nowrap">${T[d.type].sale ? `<button class="btn sm ghost wa-row" data-wa="${d.id}" title="Send On WhatsApp" aria-label="Send On WhatsApp"><svg class="i"><use href="#i-whatsapp"/></svg></button>` : ''}<button class="btn sm ghost" data-quick="${d.id}" aria-label="Quick Actions"><svg class="i"><use href="#i-dots"/></svg></button></td></tr>`; }).join('')}
       </tbody></table></div>`
       : IX.empty(opt.emptyT, opt.emptyX, `<button class="btn primary" data-new="${types[0]}"><svg class="i"><use href="#i-plus"/></svg>Create ${esc(T[types[0]].label)}</button>`);
     if (list.length > limit) IX.lazyMore($('#lst', v), list.length, limit, () => { limit += 150; draw(); });
   };
   v.addEventListener('click', e => {
     const th = e.target.closest('th[data-sort]'); if (th) { const k = th.dataset.sort; const [sk, sd] = sort.split(':'); setSort(k + ':' + (sk === k ? (sd === 'asc' ? 'desc' : 'asc') : (['party', 'due', 'num'].includes(k) ? 'asc' : 'desc'))); return; }
+    const wa = e.target.closest('[data-wa]'); if (wa) { e.stopPropagation(); IX.sendWhatsApp(wa.dataset.wa); return; }
     const qk = e.target.closest('[data-quick]'); if (qk) { e.stopPropagation(); quickMenu(qk, qk.dataset.quick); return; }
     const tr = e.target.closest('tr[data-id]'); if (tr) IX.viewDoc(tr.dataset.id);
     const nb = e.target.closest('[data-new]'); if (nb) IX.newDoc(nb.dataset.new);
@@ -66,7 +67,7 @@ function quickMenu(btn, id) {
   const d = IX.get('docs', id); if (!d) return; const t = T[d.type];
   const acts = [['View', () => IX.viewDoc(id)], ['Edit', () => IX.editDoc(id)], ['Print (Default)', () => IX.printDoc(d)], ['Print A4', () => IX.printDoc(d, 'a4')], ['Print Thermal', () => IX.printDoc(d, 'thermal')], ['Download PDF', () => IX.pdfDoc(d)]];
   if (t.pay && IX.calc(d).due > 0) acts.splice(2, 0, ['Record Payment', () => IX.payModal(d)]);
-  acts.push(['Duplicate', () => IX.duplicate(d)]);
+  acts.push(['Send On WhatsApp', () => IX.sendWhatsApp(id)], ['Duplicate', () => IX.duplicate(d)]);
   const m = IX.modal({ title: d.number, body: `<div style="display:grid;gap:6px">${acts.map((a, i) => `<button class="btn" data-i="${i}" style="justify-content:flex-start">${esc(a[0])}</button>`).join('')}</div>` });
   m.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { m.close(); acts[+b.dataset.i][1](); } });
 }
@@ -330,10 +331,11 @@ function openEditor(doc, isNew) {
     IX.toast(`${T[saved.type].label} ${saved.number} Saved`);
     if (mode === 'print') await IX.printDoc(saved, 'a4'); else if (mode === 'thermal') await IX.printDoc(saved, 'thermal'); else if (mode === 'dprint') await IX.printDoc(saved, IX.defaultPrintKind());
     if (IX.autoPDF && mode !== 'draft' && IX.S.settings.printers?.autoPdf !== false) { if (mode === 'pdf') { const p = await IX.autoPDF(saved); if (p) { IX.toast('PDF Saved In Your PDF Folder'); IX.viewDoc(saved.id); return; } } else setTimeout(() => IX.autoPDF(saved), 400); /* PDF copy is made in the background, saving never waits for it */ }
-    if (mode === 'print' || mode === 'thermal' || mode === 'dprint') return;
+    const after = () => { if (saved.status !== 'draft' && T[saved.type].sale) IX.savedDialog(saved.id); else IX.viewDoc(saved.id); };
+    if (mode === 'print' || mode === 'thermal' || mode === 'dprint') { if (T[saved.type].sale) after(); return; }
     if (mode === 'pdf') IX.pdfDoc(saved);
-    else if (s.auto.printAfterSave && mode === 'save') IX.printDoc(saved, IX.defaultPrintKind());
-    else IX.viewDoc(saved.id);
+    else if (s.auto.printAfterSave && mode === 'save') { await IX.printDoc(saved, IX.defaultPrintKind()); if (T[saved.type].sale) after(); }
+    else after();
   };
   m.querySelector('.modal-f').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) doSave(b.dataset.a); });
   const ks = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); doSave('save'); } };
@@ -398,7 +400,7 @@ IX.viewDoc = (id) => {
           <button class="btn" data-a="pdf"><svg class="i"><use href="#i-pdf"/></svg>Download PDF</button>
           <button class="btn" data-a="tpdf"><svg class="i"><use href="#i-pdf"/></svg>Thermal PDF</button>
           <button class="btn" data-a="packing">Packing Slip PDF</button>
-          ${p.phone ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(String(p.phone).replace(/\D/g, '').replace(/^0/, '92'))}?text=${encodeURIComponent(IX.shareText(d))}"><svg class="i"><use href="#i-whatsapp"/></svg>Send On WhatsApp</a>` : ''}
+          <button class="btn" data-a="wa"><svg class="i"><use href="#i-whatsapp"/></svg>Send On WhatsApp</button>
           <button class="btn" data-a="copy"><svg class="i"><use href="#i-copy"/></svg>Copy Message</button>
           ${p.email ? `<a class="btn" href="mailto:${esc(p.email)}?subject=${encodeURIComponent(t.label + ' ' + d.number)}&body=${encodeURIComponent(IX.shareText(d))}">Email (${esc(p.email)})</a>` : ''}
         </div></div>
@@ -431,6 +433,7 @@ IX.viewDoc = (id) => {
     if (a === 'close') close();
     else if (a === 'edit') { close(); IX.editDoc(id); }
     else if (a === 'pay') IX.payModal(d);
+    else if (a === 'wa') IX.sendWhatsApp(id);
     else if (a === 'dprint') IX.printDoc(d, IX.defaultPrintKind());
     else if (a === 'print') IX.printDoc(d, 'a4');
     else if (a === 'thermal') IX.printDoc(d, 'thermal');
@@ -583,7 +586,7 @@ IX.route('pos', v => {
     if (cust) d.partySnap = { name: cust.name, phone: cust.phone };
     const saved = IX.save('docs', d); IX.sfx('cash'); IX.confetti(); IX.toast(`Sale ${saved.number} Completed`);
     cart = []; cust = null; v.querySelector('#pcust').value = ''; v.querySelector('#pt').value = ''; drawCart(); grid(); pq.focus();
-    if (v.querySelector('#pauto').checked) await IX.printDoc(saved, 'thermal'); else IX.viewDoc(saved.id);
+    if (v.querySelector('#pauto').checked) { await IX.printDoc(saved, 'thermal'); if (saved.partyId) IX.savedDialog(saved.id, { pos: true }); } else IX.savedDialog(saved.id, { pos: true });
     if (IX.autoPDF) setTimeout(() => IX.autoPDF(saved), 300);
     return;
     cart = []; cust = null; v.querySelector('#pcust').value = ''; v.querySelector('#pt').value = ''; drawCart(); grid(); pq.focus();
