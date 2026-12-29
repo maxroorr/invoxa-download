@@ -1,4 +1,7 @@
-import { page, SEED } from './lib.mjs';
-const J = await page(9444); console.log('plugins', await J(`JSON.stringify((Capacitor.PluginHeaders||[]).map(h=>h.name))`)); console.log('docs', await J(SEED)); await new Promise(r => setTimeout(r, 25000));
-try { console.log('error text:', await Promise.race([J(`(document.querySelector('.wa-err:not([hidden])')||{}).innerText||'none'`), new Promise(r => setTimeout(() => r('page paused behind whatsapp'), 5000))])); } catch (e) { console.log(String(e)); }
-process.exit(0);
+import { page, SEED } from './lib.mjs'; const wait = ms => new Promise(r => setTimeout(r, ms));
+const J = await page(9444); await J(`window._e=[];addEventListener('error',e=>_e.push(e.message));1`); const docs = await J(SEED.replace(/IX\.S\.settings\.waSend[\s\S]*return IX\.S\.docs\.length/, 'return IX.S.docs.length')); console.log('docs', docs);
+await J(`document.querySelector('#acct')?.remove();IX.loadSample();1`);
+const out = []; for (const r of ['dashboard','invoices','quotes','pos','recurring','returns','payments','customers','suppliers','products','categories','investors','purchases','expenses','reports','settings']) { await J(`IX.go('${r}');1`); await wait(500); out.push(await J(`'${r}:'+(document.querySelector('#view').innerText.length>20?'ok':'EMPTY')+(document.documentElement.scrollWidth>innerWidth+1?' WIDE':'')`)); }
+console.log('ANDROID PAGES', out.join(' ')); console.log('ANDROID EDITOR', await J(`(async()=>{IX.editDoc('d1');await new Promise(r=>setTimeout(r,500));document.querySelector('.modal-f [data-a=save]').click();await new Promise(r=>setTimeout(r,900));return [...document.querySelectorAll('.modal-h h3')].at(-1).textContent})()`));
+await J(`IX.S.settings.waSend=${process.argv[2] === 'stub' ? "['slip','a4','quote']" : "['slip']"};document.querySelector('[data-w=wa]').click();1`); await wait(1200); console.log('ANDROID ERRORS', await J('JSON.stringify(_e)')); 
+await J(`document.querySelector('#waGo').click();1`); await wait(20000); process.exit(0);

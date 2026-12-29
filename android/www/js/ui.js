@@ -37,7 +37,7 @@ IX.modal = ({ title, body, foot, size = '', onClose, cls = '' }) => {
   document.addEventListener('keydown', key);
   $('#modalRoot').appendChild(bg);
   const m = bg.querySelector('.modal'); m.close = close;
-  setTimeout(() => m.querySelector('input:not([type=hidden]),select,textarea')?.focus(), 60);
+  setTimeout(() => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test(m.contains(document.activeElement) ? document.activeElement.tagName : '')) m.querySelector('input:not([type=hidden]),select,textarea')?.focus(); }, 60);
   return m;
 };
 IX.confirm = (title, text, okLabel = 'Confirm', danger = true) => new Promise(res => {
