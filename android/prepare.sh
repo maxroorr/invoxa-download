@@ -18,7 +18,10 @@ cat > $RES/values/ic_launcher_background.xml <<'X'
 <?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#05100B</color></resources>
 X
 sed -i 's/android:label="@string\/app_name"/android:label="INVOXA"/' android/app/src/main/AndroidManifest.xml || true
-# release signing
+# the phone only accepts an update with a higher version number: 1.5.0 -> 10500
+VER=$(node -p "require('../desktop/package.json').version"); CODE=$(node -p "'$VER'.split('.').reduce((a,b)=>a*100+ +b,0)")
+sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$VER\"/" android/app/build.gradle
+# release signing (public builds are signed again with the permanent NEXORA key before they are published: see README, Android Signing)
 cat >> android/app/build.gradle <<'G'
 
 android {
