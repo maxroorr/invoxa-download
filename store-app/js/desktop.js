@@ -153,6 +153,18 @@ if (N) {
     if (!quiet) savedToast(r.path);
     return r.path;
   });
+  /* ---- Send On WhatsApp: make the files, put them on the Windows clipboard, open the customer's chat ---- */
+  const waPDF = queued(async (f) => { const dims = await stage(f.html, 'a4'); return N.pdf({ ...dims, auto: true, baseDir: '', subdir: 'WhatsApp', name: f.name }); });
+  IX.waDesktop = async (d, files, num, text) => {
+    const paths = [];
+    for (const f of files) {
+      const r = f.kind === 'slip' ? await N.waSave(f.name, new Uint8Array(await (await IX.slipPNG(d)).arrayBuffer())) : await waPDF(f);
+      if (!r || !r.ok) throw new Error((r && r.error) || 'File Could Not Be Saved'); paths.push(r.path);
+    }
+    const again = async () => { const r = await N.waCopy(paths); if (!r.ok) throw new Error(r.error || 'Files Could Not Be Copied'); };
+    await again(); const chat = () => N.waChat(num, text);
+    return { opened: await chat(), again, chat };
+  };
   IX.autoPDF = async (d) => { const pc = IX.S.settings.printers || {}; if (pc.autoPdf === false || !d || d.status === 'draft') return null; return IX.savePDFCopy(d, { quiet: true }); };
   // "Download PDF" on a document: straight into the PDF folder, no dialog
   IX.pdfDoc = (d, kind = 'a4') => kind === 'thermal' ? IX.toPDF(IX.thermalHTML(d), `${d.number}-Thermal.pdf`, 'thermal') : IX.savePDFCopy(d);

@@ -36,3 +36,23 @@ android {
     buildTypes { release { signingConfig signingConfigs.invoxa; minifyEnabled false } }
 }
 G
+
+# WhatsApp sharing: a small native plugin that opens WhatsApp with the slip and PDFs attached
+cp WaSharePlugin.java android/app/src/main/java/com/nexorallc/invoxa/WaSharePlugin.java
+cat > android/app/src/main/java/com/nexorallc/invoxa/MainActivity.java <<'J'
+package com.nexorallc.invoxa;
+
+import android.os.Bundle;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(WaSharePlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}
+J
+MAN=android/app/src/main/AndroidManifest.xml
+grep -q com.whatsapp.w4b $MAN || sed -i 's#</manifest>#    <queries><package android:name="com.whatsapp" /><package android:name="com.whatsapp.w4b" /></queries>\n</manifest>#' $MAN
+grep -q com.whatsapp.w4b $MAN

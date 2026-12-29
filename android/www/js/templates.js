@@ -332,8 +332,8 @@ IX.printHTML = async (html, kind = 'a4') => {
   return null; // caller falls back to PDF
 };
 
-IX.toPDF = async (html, filename, kind = 'a4') => {
-  try { await IX.need('h2c', 'pdf'); } catch (e) { IX.toast('PDF Engine Could Not Load — Check Your Connection.', 'err'); return false; }
+IX.pdfBlob = async (html, kind = 'a4') => {
+  await IX.need('h2c', 'pdf');
   const el = IX.renderOff(html);
   await Promise.all([...el.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
@@ -355,6 +355,10 @@ IX.toPDF = async (html, filename, kind = 'a4') => {
     }
   }
   document.getElementById('renderRoot').innerHTML = '';
-  return IX.saveFile(filename, pdf.output('blob'), 'application/pdf');
+  return pdf.output('blob');
+};
+IX.toPDF = async (html, filename, kind = 'a4') => {
+  try { await IX.need('h2c', 'pdf'); } catch (e) { IX.toast('PDF Engine Could Not Load — Check Your Connection.', 'err'); return false; }
+  return IX.saveFile(filename, await IX.pdfBlob(html, kind), 'application/pdf');
 };
 }

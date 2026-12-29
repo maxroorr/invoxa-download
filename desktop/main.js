@@ -208,6 +208,40 @@ ipcMain.handle('pdf:pickDir', async () => {
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
 ipcMain.handle('pdf:openDir', (e, dir) => { const d = dir && path.isAbsolute(dir) ? dir : PDF_DEFAULT_DIR(); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); return true; });
+/* ---- Send On WhatsApp: slip picture on disk, files on the clipboard (paste with Ctrl+V), chat opened ---- */
+const WA_DIR = () => path.join(PDF_DEFAULT_DIR(), 'WhatsApp');
+ipcMain.handle('wa:save', (e, { name, data }) => {
+  try { fs.mkdirSync(WA_DIR(), { recursive: true }); const f = path.join(WA_DIR(), safeName(String(name).replace(/\.png$/i, '')) + '.png'); fs.writeFileSync(f, Buffer.from(data)); return { ok: true, path: f }; }
+  catch (x) { return { ok: false, error: String(x && x.message || x) }; }
+});
+const CLIP_PS = `param([string]$List)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$c = New-Object System.Collections.Specialized.StringCollection
+foreach ($p in [IO.File]::ReadAllLines($List, [Text.Encoding]::UTF8)) { if ($p) { [void]$c.Add($p) } }
+for ($i = 0; $i -lt 5; $i++) { try { [System.Windows.Forms.Clipboard]::SetFileDropList($c); break } catch { if ($i -eq 4) { throw }; Start-Sleep -Milliseconds 150 } }
+[Console]::Out.Write('OK')
+`;
+ipcMain.handle('wa:copy', async (e, paths) => {
+  try {
+    if (process.platform !== 'win32') return { ok: false, error: 'Copying Files Works On Windows' };
+    const root = path.resolve(WA_DIR()) + path.sep; // only the files INVOXA made for WhatsApp
+    const list = (Array.isArray(paths) ? paths : []).map(p => path.resolve(String(p))).filter(p => p.startsWith(root) && fs.existsSync(p));
+    if (!list.length) return { ok: false, error: 'Files Were Not Found' };
+    const dir = path.join(os.tmpdir(), 'invoxa-print'); fs.mkdirSync(dir, { recursive: true });
+    const ps = path.join(dir, 'copyfiles.ps1'); fs.writeFileSync(ps, CLIP_PS, 'utf8');
+    const txt = path.join(dir, `copy-${Date.now()}.txt`); fs.writeFileSync(txt, list.join('\r\n'), 'utf8');
+    const out = await new Promise(res => require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ps, txt], { windowsHide: true, timeout: 20000 }, (err, so, se) => res(err ? (String(se || err.message).trim() || 'Copy Failed') : String(so).trim())));
+    try { fs.unlinkSync(txt); } catch (_) {}
+    return out === 'OK' ? { ok: true, count: list.length } : { ok: false, error: out.split('\n')[0].slice(0, 200) };
+  } catch (x) { return { ok: false, error: String(x && x.message || x) }; }
+});
+ipcMain.handle('wa:chat', async (e, { phone, text }) => {
+  const q = `send?phone=${String(phone).replace(/\D/g, '')}&text=${encodeURIComponent(String(text || ''))}`;
+  let hasApp = false; try { hasApp = !!app.getApplicationNameForProtocol('whatsapp://'); } catch (x) {}
+  if (hasApp) { try { await shell.openExternal('whatsapp://' + q); return 'app'; } catch (x) { /* fall through to WhatsApp Web */ } }
+  await shell.openExternal('https://web.whatsapp.com/' + q); return 'web';
+});
 ipcMain.handle('print:pdf', async (e, o) => {
   try {
     const opts = { printBackground: true, margins: { marginType: 'none' }, preferCSSPageSize: true };
