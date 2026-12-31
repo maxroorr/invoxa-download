@@ -18,7 +18,7 @@ try:
     # customer screen
     go('pos'); 
     if WIN:
-        n0=len([x for c in pg.context.browser.contexts for x in c.pages]); pg.click('#pScr'); W(3000); L=[x for c in pg.context.browser.contexts for x in c.pages if 'display.html' in x.url]; ck('customer screen opens',len(L),1); pg.fill('#pq','8961000012344'); pg.press('#pq','Enter'); W(700); t=L[0].inner_text('body') if L else ''; ck('it shows the cart',('Cola' in t,'100' in t),(True,True)); h.desk('e-screen.jpg'); J("()=>window.native.screenOpen(false)"); W(800)
+        n0=len([x for c in pg.context.browser.contexts for x in c.pages]); J("document.querySelector('#pScr').closest('.more-m')&&document.querySelector('.page-h .more-b').click()"); W(150); pg.click('#pScr'); W(3000); L=[x for c in pg.context.browser.contexts for x in c.pages if 'display.html' in x.url]; ck('customer screen opens',len(L),1); pg.fill('#pq','8961000012344'); pg.press('#pq','Enter'); W(700); t=L[0].inner_text('body') if L else ''; ck('it shows the cart',('Cola' in t,'100' in t),(True,True)); h.desk('e-screen.jpg'); J("()=>window.native.screenOpen(false)"); W(800)
     # camera button exists where a camera exists
     print('   camera',J("navigator.mediaDevices.enumerateDevices().then(l=>l.filter(d=>d.kind==='videoinput').length)"))
     # second business: own file, own data, and it stays after a restart

@@ -27,7 +27,8 @@ const edge = w => { const more = w.scrollWidth - w.clientWidth - w.scrollLeft > 
 addEventListener('resize', () => $$('.tbl-wrap').forEach(edge));
 { let pend = false, roots = new Set(); new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && !(n.closest && n.closest('.more-m,.paper,.thermal'))) roots.add(n); if (pend || !roots.size) return; pend = true;
   requestAnimationFrame(() => { pend = false; const r = [...roots]; roots.clear(); for (const n of r) if (n.isConnected) tidy(n.parentNode && n.parentNode.nodeType === 1 ? n.parentNode : n); }); }).observe(document.body, { childList: true, subtree: true }); }
-phone.addEventListener('change', () => { if (IX.routes && !$('.modal-bg')) IX.render(); });
+/* turning the phone only re-folds the buttons, a half-filled form stays as it is */
+phone.addEventListener('change', () => { for (const w of $$('.more')) w.replaceWith(...w.lastElementChild.children); for (const r of $$('[data-tidy]')) delete r.dataset.tidy; tidy(document.body); });
 
 /* ---------- menu: groups open and close, and the page you are on is always in view ---------- */
 const CK = 'invoxa.nav'; const rd = () => { try { return JSON.parse(localStorage.getItem(CK) || '{}'); } catch (e) { return {}; } };
