@@ -84,6 +84,7 @@ jobs:
         run: |
           Get-ChildItem *.jpg | ForEach-Object { $b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)); for ($k=0;$k -lt $b.Length;$k+=1000) { "IMG $($_.BaseName) " + $b.Substring($k,[Math]::Min(1000,$b.Length-$k)) } }
   store:
+    if: false
     runs-on: windows-2025
     env: { PYTHONUTF8: '1' }
     defaults: { run: { shell: pwsh } }
