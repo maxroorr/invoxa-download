@@ -163,14 +163,17 @@ function authScreen(mode = 'signin') {
       otp: () => `<h2>Check Your Email</h2><p class="ac-sub">We Sent A 6-Digit Code To <b>${esc(email)}</b></p>
         <div class="otp" id="otp">${'<input inputmode="numeric" maxlength="1">'.repeat(6)}</div>
         <p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="otp">Verify</button>
-        <div class="ac-links"><a href="#" data-do="resend">Send A New Code</a><a href="#" data-v="signin">Use Another Account</a></div>`,
+        <div class="ac-links"><a href="#" data-do="resend">Send A New Code</a><a href="#" data-v="signin">Use Another Account</a></div><p class="ac-sub" style="margin-top:12px">Not There? Check Your Spam Folder Too.</p>`,
       forgot: () => `<h2>Reset Password</h2><p class="ac-sub">Enter Your Email And We Will Send A Reset Code.</p>${field('aE', 'Email', 'email')}<p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="forgot">Send Code</button><div class="ac-links"><a href="#" data-v="signin">Back To Sign In</a></div>`,
-      reset: () => `<h2>Choose A New Password</h2><p class="ac-sub">Code Sent To <b>${esc(email)}</b></p>${field('aC', '6-Digit Code', 'text', 'inputmode="numeric" maxlength="6"')}${field('aP', 'New Password', 'password', 'autocomplete="new-password"')}<p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="reset">Save Password</button>`
+      reset: () => `<h2>Choose A New Password</h2><p class="ac-sub">Code Sent To <b>${esc(email)}</b></p>${field('aC', '6-Digit Code', 'text', 'inputmode="numeric" maxlength="6"')}${field('aP', 'New Password', 'password', 'autocomplete="new-password"')}<p class="ac-err" id="aErr"></p><button class="btn primary ac-go" data-do="reset">Save Password</button>
+        <div class="ac-links"><a href="#" data-do="resend">Send A New Code</a><a href="#" data-v="forgot">Use Another Email</a></div><p class="ac-sub" style="margin-top:12px">Not There? Check Your Spam Folder Too.</p>`
     };
+    let waitT = 0; // the server allows a new code every 45 seconds
+    const cool = () => { clearInterval(waitT); let n = 45; const paint = () => { const a = $('#acct [data-do=resend]'); if (!a) return clearInterval(waitT); a.textContent = n > 0 ? `Send A New Code (${n}s)` : 'Send A New Code'; a.style.opacity = n > 0 ? .55 : ''; a.dataset.wait = n > 0 ? 1 : ''; if (n-- <= 0) clearInterval(waitT); }; paint(); waitT = setInterval(paint, 1000); };
     const draw = v => {
       mode = v; const el = shell(views[v]());
       const card = el.querySelector('.ac-card'); card.classList.remove('ac-enter'); void card.offsetWidth; card.classList.add('ac-enter');
-      el.querySelector('input')?.focus();
+      el.querySelector('input')?.focus(); if (v === 'otp' || v === 'reset') cool();
       const boxes = $$('#otp input', el);
       boxes.forEach((b, i) => { b.addEventListener('input', () => { b.value = b.value.replace(/\D/g, '').slice(-1); if (b.value && boxes[i + 1]) boxes[i + 1].focus(); if (boxes.every(x => x.value)) run('otp'); });
         b.addEventListener('keydown', e => { if (e.key === 'Backspace' && !b.value && boxes[i - 1]) boxes[i - 1].focus(); });
@@ -188,8 +191,8 @@ function authScreen(mode = 'signin') {
         if (what === 'signin') { email = v('aE'); const r = await api('/api/auth/login', { method: 'POST', body: { email, password: $('#aP').value, device: A.device } }); if (r.token) return finish(r); otpPurpose = r.otp === 'login' ? 'login' : 'verify'; draw('otp'); IX.toast(r.message); }
         else if (what === 'signup') { email = v('aE'); const r = await api('/api/auth/register', { method: 'POST', body: { name: v('aN'), email, phone: v('aPh'), password: $('#aP').value } }); otpPurpose = 'verify'; draw('otp'); IX.toast(r.message); }
         else if (what === 'otp') { const code = $$('#otp input').map(x => x.value).join(''); if (code.length < 6) { err('Enter All 6 Digits.'); return; } const r = await api('/api/auth/verify', { method: 'POST', body: { email, code, purpose: otpPurpose, device: A.device } }); return finish(r); }
-        else if (what === 'resend') { await api('/api/auth/resend', { method: 'POST', body: { email, purpose: otpPurpose } }); IX.toast('A New Code Is On Its Way.'); }
-        else if (what === 'forgot') { email = v('aE'); await api('/api/auth/forgot', { method: 'POST', body: { email } }); draw('reset'); }
+        else if (what === 'resend') { if ($('#acct [data-do=resend]')?.dataset.wait) return; err(''); await api('/api/auth/resend', { method: 'POST', body: { email, purpose: otpPurpose } }); cool(); IX.toast('A New Code Is On Its Way.'); }
+        else if (what === 'forgot') { email = v('aE'); await api('/api/auth/forgot', { method: 'POST', body: { email } }); otpPurpose = 'reset'; draw('reset'); IX.toast('Code Sent To ' + email); }
         else if (what === 'reset') { await api('/api/auth/reset', { method: 'POST', body: { email, code: v('aC'), password: $('#aP').value } }); IX.toast('Password Changed — Please Sign In.'); draw('signin'); $('#aE').value = email; }
       } catch (e) { err(e.message); if (what === 'otp') $$('#otp input').forEach(x => x.value = ''); }
       finally { busy(false); }
