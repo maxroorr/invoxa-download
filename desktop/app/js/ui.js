@@ -169,7 +169,7 @@ IX.render = () => {
   IX.updateBadges();
 };
 
-const NAV = [
+const NAV = IX.NAV = [
   ['', [['dashboard', 'Dashboard', 'home']]],
   ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['returns', 'Return Or Warranty', 'return'], ['installments', 'Installments', 'clock'], ['repairs', 'Repair Jobs', 'tool'], ['imei', 'IMEI Search', 'phone'], ['payments', 'Payments', 'cash'], ...(window.native && window.native.waOpen ? [['whatsapp', 'WhatsApp', 'whatsapp']] : [])]],
   ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
@@ -180,10 +180,11 @@ const NAV = [
   ...(window.INVOXA_BUILD ? [['Account', [['account', 'Plan & Account', 'star'], ['support', 'Help & Support', 'mail']]]] : [])
 ];
 IX.buildNav = () => {
-  $('#nav').innerHTML = NAV.map(([h, items]) => [h, items.filter(([r]) => IX.canGo(r))]).filter(g => g[1].length).map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
-    `<a class="nav-a" ${r === 'whatsapp' ? 'href="#" data-wanav' : `href="#${r}"`} data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('');
+  $('#nav').innerHTML = IX.navGroups().filter(g => g[1].length).map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
+    `<a class="nav-a" ${r === 'whatsapp' ? 'href="#" data-wanav' : `href="#${r}"`} data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('') + `<button class="nav-edit" id="navEdit" type="button"><svg class="i"><use href="#i-edit"/></svg><span>Edit Menu</span></button>`; $('#navEdit').onclick = () => IX.editMenu(); IX.paintBook && IX.paintBook();
   const A = IX.Account; if (A && A.me && A.me.user && A.me.user.role === 'admin' && A.addAdminNav) A.addAdminNav();
 };
+IX.alertMore = [];
 IX.alerts = () => IX.memo('alerts' + IX.today(), alertsRaw);
 function alertsRaw() {
   const out = []; const t = IX.today(); const s = IX.S.settings;
@@ -193,17 +194,15 @@ function alertsRaw() {
   for (const p of IX.S.products) { if (p.service) continue; const q = sm.get(p.id) || 0; const lvl = p.low ?? s.lowStock; if (q <= lvl) out.push({ kind: 'stock', p, q });
     if (p.expiry && IX.daysBetween(t, p.expiry) <= s.expiryWarnDays) out.push({ kind: 'expiry', p, days: IX.daysBetween(t, p.expiry) }); }
   for (const d of IX.S.docs) { if (!IX.DOC_TYPES[d.type]?.sale && d.type === 'bill' && IX.status(d) === 'overdue') out.push({ kind: 'billdue', doc: d, days: IX.daysBetween(d.due, t) }); }
+  for (const f of IX.alertMore) try { f(out, t); } catch (e) { console.error(e); }
   return out;
 }
+/* a number shows only for what has not been read yet: opening the bell reads everything, opening a page reads that page */
 IX.updateBadges = () => {
-  const al = IX.alerts(); const bc = $('#bellCount'); bc.hidden = !al.length; bc.textContent = al.length;
-  const od = IX.S.docs.filter(d => d.type === 'invoice' && IX.status(d) === 'overdue').length;
-  const low = al.filter(a => a.kind === 'stock').length;
-  const set = (r, n, hot) => { const el = document.querySelector(`[data-cnt="${r}"]`); if (!el) return; el.hidden = !n; el.textContent = n; el.classList.toggle('hot', !!hot); };
-  set('invoices', od, true); set('products', low, true);
-  set('installments', IX.S.docs.filter(d => d.plan && !d.void && d.status !== 'draft' && IX.planRows(d).some(r => r.state === 'late' || r.state === 'today')).length, true);
-  set('repairs', IX.S.jobs.filter(j => ['received', 'repairing', 'ready'].includes(j.status)).length); set('cheques', al.filter(a => a.kind === 'cheque').length, true);
-  set('quotes', IX.S.docs.filter(d => d.type === 'quote' && IX.status(d) === 'open').length);
+  IX.seePage(IX.current());
+  const al = IX.alerts(); const seen = IX.seenKeys(); const un = al.filter(a => !seen[IX.alertKey(a)]); const bc = $('#bellCount'); bc.hidden = !un.length; bc.textContent = un.length > 99 ? '99+' : un.length;
+  const P = IX.pageKeys(al); const hot = { invoices: 1, products: 1, installments: 1, cheques: 1, orders: 1, expiry: 1, appts: 1 };
+  $$('[data-cnt]').forEach(el => { const n = (P[el.dataset.cnt] || []).filter(k => !seen[k]).length; el.hidden = !n; el.textContent = n > 99 ? '99+' : n; el.classList.toggle('hot', !!hot[el.dataset.cnt]); });
 };
 
 /* ---------- command palette ---------- */
@@ -214,7 +213,7 @@ IX.palette = () => {
     ['New Purchase Order', '', () => IX.newDoc('po')], ['New Purchase Bill', '', () => IX.newDoc('bill')], ['New Customer', 'Alt+C', () => IX.editParty('customers')],
     ['New Product', 'Alt+P', () => IX.editProduct()], ['Bulk Add Products', 'Alt+B', () => IX.bulkAddProducts && IX.bulkAddProducts()], ['Return Or Warranty', '', () => IX.go('returns')], ['New Investor', '', () => IX.editInvestor && IX.editInvestor()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
     ...NAV.flatMap(g => g[1]).filter(x => x[0] !== 'whatsapp').map(([r, l]) => ['Go To ' + l, '', () => IX.go(r), r]),
-    ['New Repair Job', '', () => IX.go('repairs-new'), 'repairs'], ['Sell On Installments', '', () => IX.go('installments-new'), 'installments'], ['Buy A Used Phone', '', () => IX.go('used-new'), 'used'], ['Change Many Rates', '', () => IX.go('rates'), 'rates'], ['Color And Storage', '', () => IX.go('variants'), 'variants'],
+    ['New Repair Job', '', () => IX.go('repairs-new'), 'repairs'], ['Sell On Installments', '', () => IX.go('installments-new'), 'installments'], ['Buy A Used Phone', '', () => IX.go('used-new'), 'used'], ['Change Many Rates', '', () => IX.go('rates'), 'rates'], ['Color And Size', '', () => IX.go('variants'), 'variants'],
     ['Backup Data (JSON)', '', () => IX.backup(), 'settings'], ['Thermal Printer Settings', '', () => { location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 50); }, 'settings']
   ].filter(c => (!c[3] || IX.canGo(c[3])) && (!IX.me || IX.can('stock') || c[0] !== 'New Product'));
   const palNeed = { 'New Purchase Order': 'purchases', 'New Purchase Bill': 'purchases', 'New Investor': 'investors', 'New Expense': 'expenses', 'Bulk Add Products': 'rates', 'New Product': 'rates' }; for (let i = cmds.length; i--;) if (palNeed[cmds[i][0]] && !IX.canGo(palNeed[cmds[i][0]])) cmds.splice(i, 1);
@@ -248,7 +247,7 @@ IX.removeMany = (kind, ids, opt) => {
   const all = opt && opt.all; const set = new Set(ids); let gone = IX.S[kind].filter(x => set.has(x.id));
   if (kind === 'docs' && !all) { const n = gone.length; gone = gone.filter(d => !d.usedBuy && !(d.tradeIn && d.tradeIn.usedId)); if (gone.length < n) IX.toast('Bills With A Used Phone Must Be Deleted One By One.', 'err'); gone.forEach(IX.undoReturn); gone.forEach(IX.undoJob); }
   if (!gone.length) return []; for (const d of [...set]) if (!gone.some(x => x.id === d)) set.delete(d);
-  IX.S[kind] = IX.S[kind].filter(x => !set.has(x.id)); IX.bump(kind === 'products');
+  if (IX.readOnly && IX.readOnly(kind)) return []; IX.S[kind] = IX.S[kind].filter(x => !set.has(x.id)); IX.bump(kind === 'products'); if (IX.toBin) IX.toBin(kind, gone);
   for (const o of gone) IX.Store.queue(kind, o, true); IX.Store.saveLocal(); IX.Store.emit(kind); return gone;
 };
 IX.selectable = (v, cfg) => {

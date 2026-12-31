@@ -2,8 +2,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('native', {
   platform: process.platform,
-  loadData: () => ipcRenderer.sendSync('data:load'),
-  saveData: (text) => ipcRenderer.invoke('data:save', text),
+  loadData: (book) => ipcRenderer.sendSync('data:load', book),
+  saveData: (text, book) => ipcRenderer.invoke('data:save', text, book),
+  clearBooks: () => ipcRenderer.invoke('data:clearBooks'),
+  screenOpen: (on) => ipcRenderer.invoke('screen:open', on),
+  screenSend: (d) => ipcRenderer.send('screen:data', d),
+  onScreen: (fn) => ipcRenderer.on('screen:data', (e, d) => fn(d)),
   info: () => ipcRenderer.invoke('app:info'),
   openFolder: (which) => ipcRenderer.invoke('app:open', which),
   saveFile: (name, data) => ipcRenderer.invoke('file:save', { name, data }),

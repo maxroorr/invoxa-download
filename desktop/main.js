@@ -22,8 +22,9 @@ function dailyBackup() {
     const d = new Date(); const name = `INVOXA-Auto-Backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
     const target = path.join(BACKUP_DIR, name);
     if (!fs.existsSync(target)) fs.copyFileSync(DATA_FILE, target);
+    for (const n of fs.readdirSync(DATA_DIR)) { const m = n.match(/^invoxa-data-(b[a-z0-9]{4,14})\.json$/); if (!m) continue; const t2 = target.replace('.json', `-${m[1]}.json`); if (!fs.existsSync(t2)) fs.copyFileSync(path.join(DATA_DIR, n), t2); }
     const all = fs.readdirSync(BACKUP_DIR).filter(n => n.startsWith('INVOXA-Auto-Backup-')).sort();
-    while (all.length > 30) fs.unlinkSync(path.join(BACKUP_DIR, all.shift()));
+    while (all.length > 30 * Math.max(1, new Set(all.map(n => (n.match(/-(b[a-z0-9]{4,14})\.json$/) || [])[1] || '')).size)) fs.unlinkSync(path.join(BACKUP_DIR, all.shift()));
   } catch (e) { /* backup is best-effort */ }
 }
 
@@ -44,7 +45,7 @@ function createWindow() {
   const tellFull = () => { try { win.webContents.send('win:full', win.isFullScreen()); } catch (e) {} };
   win.on('enter-full-screen', tellFull); win.on('leave-full-screen', tellFull);
   const saveState = () => { if (!win || win.isDestroyed()) return; const b = win.getNormalBounds(); fs.writeFileSync(WIN_FILE, JSON.stringify({ ...b, max: win.isMaximized(), full: win.isFullScreen() })); };
-  win.on('close', saveState); win.on('closed', () => { if (waWin && !waWin.isDestroyed()) waWin.destroy(); });
+  win.on('close', saveState); win.on('closed', () => { if (scr && !scr.isDestroyed()) scr.destroy(); if (waWin && !waWin.isDestroyed()) waWin.destroy(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^(https?|mailto):/.test(url)) shell.openExternal(url); } });
 }
@@ -106,8 +107,22 @@ ipcMain.handle('app:admin', (e, u) => {
   w.loadURL(u); return true;
 });
 ipcMain.handle('app:external', (e, u) => { if (/^(https:|mailto:)/.test(String(u))) shell.openExternal(u); return true; });
-ipcMain.on('data:load', e => { try { e.returnValue = fs.existsSync(DATA_FILE) ? fs.readFileSync(DATA_FILE, 'utf8') : ''; } catch (x) { e.returnValue = ''; } });
-ipcMain.handle('data:save', (e, text) => { try { writeAtomic(DATA_FILE, text); return true; } catch (x) { return false; } });
+/* every business of the account has its own data file; the first one keeps the old name */
+const bookFile = b => (/^b[a-z0-9]{4,14}$/.test(String(b || '')) ? path.join(DATA_DIR, `invoxa-data-${b}.json`) : DATA_FILE);
+ipcMain.on('data:load', (e, b) => { try { const f = bookFile(b); e.returnValue = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; } catch (x) { e.returnValue = ''; } });
+ipcMain.handle('data:save', (e, text, b) => { try { writeAtomic(bookFile(b), text); return true; } catch (x) { return false; } });
+ipcMain.handle('data:clearBooks', () => { try { for (const n of fs.readdirSync(DATA_DIR)) if (/^invoxa-data-b[a-z0-9]{4,14}\.json$/.test(n)) fs.unlinkSync(path.join(DATA_DIR, n)); return true; } catch (x) { return false; } });
+/* customer screen: a second window for a second monitor, it only shows what the counter sends */
+let scr = null;
+ipcMain.handle('screen:open', (e, on) => {
+  if (!on) { if (scr && !scr.isDestroyed()) scr.close(); return false; }
+  if (scr && !scr.isDestroyed()) { scr.show(); return true; }
+  const { screen } = require('electron'); const here = screen.getDisplayMatching(win.getBounds()); const other = screen.getAllDisplays().find(d => d.id !== here.id); const b = (other || here).bounds;
+  scr = new BrowserWindow({ x: other ? b.x : b.x + 80, y: other ? b.y : b.y + 80, width: other ? b.width : 960, height: other ? b.height : 600, fullscreen: !!other, title: 'INVOXA Customer Screen', backgroundColor: '#0d1f17', autoHideMenuBar: true, icon: path.join(__dirname, 'build', 'icon.ico'), webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+  scr.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); scr.webContents.on('will-navigate', x => x.preventDefault()); scr.on('closed', () => { scr = null; if (win && !win.isDestroyed()) win.webContents.send('screen:data', { closed: true }); });
+  scr.loadFile(path.join(__dirname, 'app', 'display.html')); return other ? 'second' : true;
+});
+ipcMain.on('screen:data', (e, d) => { if (e.sender === win.webContents) { if (scr && !scr.isDestroyed()) scr.webContents.send('screen:data', d); } else if (win && !win.isDestroyed()) win.webContents.send('screen:data', { ask: true }); });
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), dataFile: DATA_FILE, backupDir: BACKUP_DIR }));
 ipcMain.handle('app:open', (e, which) => { const p = which === 'backups' ? BACKUP_DIR : DATA_DIR; fs.mkdirSync(p, { recursive: true }); return shell.openPath(p); });
 

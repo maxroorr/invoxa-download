@@ -23,8 +23,8 @@ if (N) {
   const Store = IX.Store;
   Store.loadLocal = function () {
     try {
-      let raw = N.loadData();
-      if (!raw) { raw = localStorage.getItem('invoxa.v1') || ''; }
+      let raw = N.loadData(IX.book);
+      if (!raw && IX.book === 'main') { raw = localStorage.getItem('invoxa.v1') || ''; }
       if (!raw) return false;
       const d = JSON.parse(raw);
       IX.S.settings = IX.deepMerge(IX.defaultSettings(), d.settings || {});
@@ -36,9 +36,9 @@ if (N) {
   };
   Store.saveLocal = function () {
     clearTimeout(this._lt);
-    this._lt = setTimeout(async () => { const ok = await N.saveData(JSON.stringify(IX.S)); if (!ok) IX.toast('Could Not Save To Disk — Check Free Space.', 'err'); }, 700);
+    this._lt = setTimeout(async () => { const ok = await N.saveData(JSON.stringify(IX.S), IX.book); if (!ok) IX.toast('Could Not Save To Disk — Check Free Space.', 'err'); }, 700);
   };
-  window.addEventListener('beforeunload', () => { try { N.saveData(JSON.stringify(IX.S)); } catch (e) {} });
+  window.addEventListener('beforeunload', () => { try { N.saveData(JSON.stringify(IX.S), IX.book); } catch (e) {} });
 
   /* ---- files: real Windows "Save As" dialog ---- */
   const toBytes = async (data) => data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer) : new TextEncoder().encode(String(data));

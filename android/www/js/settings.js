@@ -1,7 +1,7 @@
 /* INVOXA settings, backup, sample data */
 {
 const IX = window.IX; const { $, $$, esc, num } = IX;
-const TABS = [['company', 'Company & Logo'], ['docs', 'Invoice & Numbering'], ['design', 'Templates & Branding'], ['thermal', 'Thermal Printer'], ['tax', 'Taxes'], ['money', 'Currency & Format'], ['pay', 'Payments & Bank'], ['features', 'Features On / Off'], ['auto', 'Automation'], ['lists', 'Lists'], ['security', 'Security (PIN)'], ['data', 'Backup & Data'], ['about', 'About']];
+const TABS = [['company', 'Company & Logo'], ['business', 'My Business And Menu'], ['docs', 'Invoice & Numbering'], ['design', 'Templates & Branding'], ['thermal', 'Thermal Printer'], ['tax', 'Taxes'], ['money', 'Currency & Format'], ['pay', 'Payments & Bank'], ['features', 'Features On / Off'], ['fbr', 'FBR Digital Invoice'], ['auto', 'Automation'], ['lists', 'Lists'], ['security', 'Security (PIN)'], ['data', 'Backup & Data'], ['about', 'About']];
 let tab = 'company';
 IX.SETTINGS_TABS = TABS;
 IX.openSettingsTab = k => { tab = k; if (IX.current() === 'settings') IX.render(); };
@@ -35,6 +35,8 @@ const inp = (path, label, type = 'text', extra = '') => `<div class="f"><label>$
 const sw = (path, label) => `<label class="switch"><input type="checkbox" data-s="${path}">${label}</label>`;
 
 const PANES = {
+  business(el) { IX.SETTINGS_BIZ(el); },
+  fbr(el) { IX.SETTINGS_FBR(el); },
   company(el) {
     const s = IX.S.settings;
     el.innerHTML = card('Business Details', `<div class="grid" style="grid-template-columns:170px minmax(0,1fr);gap:18px" id="cg">
@@ -133,7 +135,7 @@ const PANES = {
     $('#pm', el).oninput = e => { s.payMethods = e.target.value.split(',').map(x => x.trim()).filter(Boolean); clearTimeout(bind.t); bind.t = setTimeout(() => IX.save('settings', s, true), 300); };
   },
   features(el) {
-    const s = IX.S.settings; el.innerHTML = card('Features On / Off', IX.FEATURES.map(([k, l, h]) => `<label class="perm"><span><b>${esc(l)}</b><small>${esc(h)}</small></span><span class="switch"><input type="checkbox" data-ft="${k}" ${IX.feat(k) ? 'checked' : ''}></span></label>`).join(''), 'Turn Off What Your Shop Does Not Need And It Leaves The Menu. Nothing Is Deleted.');
+    const s = IX.S.settings; const gr = [...new Set(IX.FEATURES.map(f => f[3]))].sort((a, b) => ['For Your Trade', 'Everyday Tools', 'Shop Tools'].indexOf(a) - ['For Your Trade', 'Everyday Tools', 'Shop Tools'].indexOf(b)); el.innerHTML = gr.map((g, gi) => card(g, IX.FEATURES.filter(f => f[3] === g && f[0] !== 'fbr').map(([k, l, h]) => `<label class="perm"><span><b>${esc(l)}</b><small>${esc(h)}</small></span><span class="switch"><input type="checkbox" data-ft="${k}" ${IX.feat(k) ? 'checked' : ''}></span></label>`).join(''), gi ? '' : 'Turn Off What You Do Not Need And It Leaves The Menu. Nothing Is Deleted.')).join('');
     el.onchange = e => { const k = e.target.dataset.ft; if (!k) return; if (k === 'branches' && !e.target.checked && IX.S.branches.length > 1) IX.toast('All Branches Now Count As One Shop.'); s.features = { ...(s.features || {}), [k]: e.target.checked }; IX.save('settings', s, true); IX.bump(); IX.buildNav(); IX.paintLock(); IX.paintBranch(); IX.updateBadges(); $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === 'settings')); IX.flash(); };
   },
   auto(el) {
@@ -147,7 +149,7 @@ const PANES = {
       ${sw('auto.roundTotal', 'Round Totals To The Nearest Whole Number')}
       ${sw('allowNegativeStock', 'Allow Selling Below Zero Stock')}
       ${sw('sound', 'Sound Effects')}
-      ${sw('sendErrors', 'Tell The INVOXA Team When Something Does Not Work (No Bills, Names Or Amounts Are Sent)')}</div>
+      ${sw('sendErrors', 'Tell The INVOXA Team What Does Not Work And Which Pages You Use (No Bills, Names Or Amounts Are Sent)')}</div>
       <div class="fg c2" style="margin-top:14px">${inp('lowStock', 'Default Low Stock Level', 'number')}${inp('expiryWarnDays', 'Warn Before Expiry (Days)', 'number')}${inp('checkDays', 'Check Warranty (Days)', 'number', 'min="0"')}</div>`, 'INVOXA Runs These Checks Every Time You Open It — Nothing To Remember.');
     bind(el, p => { if (p === 'sound') IX.paintSound(); });
   },
@@ -176,14 +178,14 @@ const PANES = {
     $('#bk', el).onclick = () => IX.backup();
     $('#rs', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!d.settings || !Array.isArray(d.docs)) throw 0;
       if (!await IX.confirm('Restore This Backup?', `This replaces current data with ${d.docs.length} documents from the backup file.`, 'Restore')) return;
-      for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id), { all: true });
-      IX.save('settings', IX.deepMerge(IX.defaultSettings(), d.settings), true); for (const k of IX.KINDS) if ((d[k] || []).length) IX.saveMany(k, d[k]);
+      for (const k of IX.DATA_KINDS) IX.removeMany(k, IX.S[k].map(x => x.id), { all: true });
+      IX.save('settings', IX.deepMerge(IX.defaultSettings(), d.settings), true); for (const k of IX.DATA_KINDS) if ((d[k] || []).length) IX.saveMany(k, d[k]);
       for (const [id, data] of Object.entries(d.photos || {})) if (/^data:image\//.test(data)) await IX.Photos.put(id, data, true);
       IX.Photos.push();
       IX.Store.emit('all'); IX.toast('Backup Restored'); IX.paintMe(); IX.render(); } catch (x) { IX.toast('That File Is Not An INVOXA Backup.', 'err'); } };
     $('#sd', el).onclick = () => { IX.loadSample(); IX.toast('Sample Data Loaded'); IX.go('dashboard'); };
-    $('#cs', el)?.addEventListener('click', async () => { if (await IX.confirm('Remove Sample Data?', 'Only records created as samples will be deleted.', 'Remove')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].filter(x => x.sample).map(x => x.id)); IX.saveSettings({ sample: false }); IX.toast('Sample Data Removed'); IX.render(); } });
-    $('#wipe', el).onclick = async () => { if (await IX.confirm('Erase All Business Data?', 'Every document, contact, product and expense will be deleted permanently. Download a backup first if unsure.', 'Erase Everything')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id), { all: true }); IX.saveSettings({ sample: false }); IX.toast('All Data Erased'); IX.render(); } };
+    $('#cs', el)?.addEventListener('click', async () => { if (await IX.confirm('Remove Sample Data?', 'Only records created as samples will be deleted.', 'Remove')) { for (const k of IX.DATA_KINDS) IX.removeMany(k, IX.S[k].filter(x => x.sample).map(x => x.id)); IX.saveSettings({ sample: false }); IX.toast('Sample Data Removed'); IX.render(); } });
+    $('#wipe', el).onclick = async () => { if (await IX.confirm('Erase All Business Data?', 'Every document, contact, product and expense will be deleted permanently. Download a backup first if unsure.', 'Erase Everything')) { for (const k of IX.DATA_KINDS) IX.removeMany(k, IX.S[k].map(x => x.id), { all: true }); IX.saveSettings({ sample: false }); IX.toast('All Data Erased'); IX.render(); } };
   },
   about(el) {
     el.innerHTML = `<div id="updCard"></div>
