@@ -178,7 +178,8 @@ function totalsBlock(doc, c) {
 }
 function qrImg(doc, c) {
   if (!window.QRious) return '';
-  try { const s = IX.S.settings; const txt = `${s.company.name}\n${IX.DOC_TYPES[doc.type].label} ${doc.number}\nDate ${doc.date}\nTotal ${fm(c.total, doc)}${c.paid ? `\nDue ${fm(c.due, doc)}` : ''}${s.bank.iban ? `\nIBAN ${s.bank.iban}` : ''}`;
+  const vl = IX.verifyLink && IX.verifyLink(doc);
+  try { if (vl) return `<div style="text-align:center;display:inline-block"><img class="qr" alt="Check This Bill" src="${new QRious({ value: vl, size: 220, level: 'M' }).toDataURL()}"><div class="sm" style="font-size:9.5px">Scan To Check This Bill</div></div>`; const s = IX.S.settings; const txt = `${s.company.name}\n${IX.DOC_TYPES[doc.type].label} ${doc.number}\nDate ${doc.date}\nTotal ${fm(c.total, doc)}${c.paid ? `\nDue ${fm(c.due, doc)}` : ''}${s.bank.iban ? `\nIBAN ${s.bank.iban}` : ''}`;
     return `<img class="qr" alt="QR Code" src="${new QRious({ value: txt, size: 168, level: 'M' }).toDataURL()}">`; } catch (e) { return ''; }
 }
 function extras(doc, c) {
@@ -190,7 +191,7 @@ function extras(doc, c) {
   const qr = sh.qr ? qrImg(doc, c) : '';
   const msgTop = s.docs[doc.type]?.top ? `<div class="sm" style="margin-top:14px;white-space:pre-line">${esc(s.docs[doc.type].top)}</div>` : '';
   const msgBottom = s.docs[doc.type]?.bottom ? `<div class="sm" style="margin-top:14px;white-space:pre-line">${esc(s.docs[doc.type].bottom)}</div>` : '';
-  return { words, bank, notes, sig, qr, msgTop, msgBottom };
+  return { words, bank, notes: notes + (IX.fbrQR ? IX.fbrQR(doc) : ''), sig, qr, msgTop, msgBottom };
 }
 function stamp(doc) {
   const s = IX.S.settings; if (!s.show.paidStamp) return ''; const st = IX.status(doc);
@@ -298,6 +299,7 @@ IX.thermalHTML = (doc) => {
     ${doc.plan && t.pay ? IX.planHTML(doc, true) : ''}${s.show.words ? `<div style="margin-top:4px;font-size:.88em">${esc(IX.words(c.total))}</div>` : ''}
     ${doc.notes ? `<hr><div style="white-space:pre-line">${esc(doc.notes)}</div>` : ''}
     ${bc ? `<div style="margin-top:6px">${bc}</div>` : ''}
+    ${IX.fbrQR ? IX.fbrQR(doc) : ''}${IX.verifyLink && IX.verifyLink(doc) && window.QRious ? `<div class="c" style="margin-top:8px"><img alt="" src="${new QRious({ value: IX.verifyLink(doc), size: 200, level: 'M' }).toDataURL()}" style="width:104px;height:104px"><div style="font-size:.85em">Scan To Check This Bill</div></div>` : ''}
     <hr><div class="c" style="white-space:pre-line">${esc(th.footer || '')}</div>
     <div class="c" style="font-size:.8em;margin-top:4px">Powered By INVOXA · NEXORA LLC</div>
     ${'<br>'.repeat(Math.max(0, IX.num(th.cutLines)))}

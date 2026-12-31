@@ -6,11 +6,13 @@ const IX = window.IX; const { $, $$, esc, num } = IX; const T = IX.DOC_TYPES;
 /* ================= FEATURES ON / OFF ================= */
 IX.FEATURES = [
   ['imei', 'IMEI / Serial Numbers', 'Scan The IMEI On Bills And Find Any Phone Later'], ['installments', 'Installments', 'Sell On Installments And See Who Has To Pay'], ['repairs', 'Repair Jobs', 'Job Cards For Phones And Laptops'],
-  ['used', 'Buy Used Phones And Exchange', 'Seller Record, CNIC Photos And Old Phone In Exchange'], ['variants', 'Color And Storage', 'One Phone, Separate Stock For Every Color And GB'], ['bundles', 'Bundles', 'Many Items In One Price'],
+  ['used', 'Buy Used Phones And Exchange', 'Seller Record, CNIC Photos And Old Phone In Exchange'], ['variants', 'Color And Size', 'One Product, Separate Stock For Every Color And Size'], ['bundles', 'Bundles', 'Many Items In One Price'],
   ['closing', 'Day Closing', 'Count The Cash Every Evening'], ['loads', 'Load And Wallets', 'Easyload, JazzCash And Easypaisa Counter'], ['cheques', 'Cheques', 'Reminder One Day Before The Date'],
   ['staff', 'Staff Login', 'A PIN For Every Person'], ['salaries', 'Attendance And Salaries', 'Attendance, Advance And Monthly Salary'], ['commission', 'Salesman Commission', 'Commission From Every Sale'],
   ['branches', 'Branches', 'Separate Stock For Every Shop'], ['catalogue', 'Online Catalogue', 'A Shop Link For Your Customers'], ['rates', 'Change Many Rates', 'New Prices For A Whole Category']];
-IX.feat = k => (IX.S.settings.features || {})[k] !== false;
+/* features made for one trade stay out of the way until that trade is chosen */
+IX.OPTIN = new Set();
+IX.feat = k => { const v = (IX.S.settings.features || {})[k]; return v === undefined ? !IX.OPTIN.has(k) : v !== false; };
 
 /* ================= STAFF: WHO MAY DO WHAT ================= */
 IX.PERMS = [['bills', 'Make Bills And Quotations', 'Invoices, Quick POS, Installments, Repair Jobs'], ['pay', 'Receive Payments', 'Payments, Day Closing, Load, Cheques, Used Phones'], ['stock', 'See Stock', 'Products And Quantity'], ['price', 'Change Prices Or Give Discount', ''],
@@ -19,9 +21,9 @@ IX.JOBS = { Salesman: ['bills', 'pay', 'stock', 'price'], Cashier: ['bills', 'pa
 let meId = '';
 Object.defineProperty(IX, 'me', { get: () => (meId ? IX.get('staff', meId) || null : null) });
 IX.can = p => { if (!meId) return true; const m = IX.me; return !!(m && m.active !== false && (m.perms || {})[p]); };
-const NEED = { dashboard: 'reports', invoices: 'bills', quotes: 'bills', pos: 'bills', recurring: 'bills', returns: 'bills', installments: 'bills', repairs: 'bills', imei: 'bills', customers: 'bills', whatsapp: 'bills', payments: 'pay', closing: 'pay', loads: 'pay', cheques: 'pay', used: 'pay',
+const NEED = IX.NEED = { dashboard: 'reports', invoices: 'bills', quotes: 'bills', pos: 'bills', recurring: 'bills', returns: 'bills', installments: 'bills', repairs: 'bills', imei: 'bills', customers: 'bills', whatsapp: 'bills', payments: 'pay', closing: 'pay', loads: 'pay', cheques: 'pay', used: 'pay',
   products: 'stock', categories: 'reports', bundles: 'reports', variants: 'reports', rates: 'reports', branches: 'reports', catalogue: 'reports', investors: 'investors', investor: 'investors', purchases: 'reports', suppliers: 'reports', expenses: 'reports', staff: 'reports', salaries: 'reports', commission: 'reports', reports: 'reports', settings: 'reports', account: 'owner', support: '' };
-const FEAT_OF = { imei: 'imei', installments: 'installments', repairs: 'repairs', used: 'used', variants: 'variants', bundles: 'bundles', closing: 'closing', loads: 'loads', cheques: 'cheques', staff: 'staff', salaries: 'salaries', commission: 'commission', branches: 'branches', catalogue: 'catalogue', rates: 'rates' };
+const FEAT_OF = IX.FEAT_OF = { imei: 'imei', installments: 'installments', repairs: 'repairs', used: 'used', variants: 'variants', bundles: 'bundles', closing: 'closing', loads: 'loads', cheques: 'cheques', staff: 'staff', salaries: 'salaries', commission: 'commission', branches: 'branches', catalogue: 'catalogue', rates: 'rates' };
 IX.canGo = r => { if (FEAT_OF[r] && !IX.feat(FEAT_OF[r])) return false; if (!meId) return true; const n = NEED[r]; return n === 'owner' ? false : !n || IX.can(n); };
 IX.homePage = () => ['dashboard', 'pos', 'invoices', 'products', 'payments', 'support'].find(IX.canGo) || 'support';
 /* PINs: the owner's PIN of this device, or the one shared with every device once staff have a PIN */
@@ -45,7 +47,7 @@ IX.ownerOK = (perm, what = '') => new Promise(res => {
 });
 /* a price below the list price: how much discount does this bill really give on each stock item? */
 IX.discountOver = doc => { if (!meId || !T[doc.type]?.sale || doc.type === 'credit') return null; const max = IX.can('price') ? num((IX.me || {}).maxDisc) : 0; const c = IX.calc(doc); const after = c.gross - c.lineDisc; const r = after ? (after - c.docDisc) / after : 1;
-  for (const [i, it] of (doc.items || []).entries()) { const p = it.pid && IX.get('products', it.pid); if (!p || it.bid || it.repair || !num(p.price) || !num(it.qty)) continue; const unit = c.lines[i].net * r / num(it.qty); const off = (1 - unit / num(p.price)) * 100; if (off > max + .05) return { name: it.name, off, max }; } return null; };
+  for (const [i, it] of (doc.items || []).entries()) { const p = it.pid && IX.get('products', it.pid); if (!p || it.bid || it.repair || !num(p.price) || !num(it.qty)) continue; const unit = c.lines[i].net * r / num(it.qty); const off = (1 - unit / IX.priceFor(p, it)) * 100; if (off > max + .05) return { name: it.name, off, max }; } return null; };
 
 /* ================= BRANCHES ================= */
 IX.branchList = () => IX.S.branches.slice().sort((a, b) => (b.id === 'main') - (a.id === 'main') || a.name.localeCompare(b.name));
@@ -55,7 +57,7 @@ IX.branch = () => { const m = IX.me; if (m && m.branch && IX.get('branches', m.b
 IX.setBranch = b => { bSel = b; try { localStorage.setItem('invoxa.branch', b); } catch (e) {} IX.bump(); IX.Store.emit('branch'); };
 IX.branchName = id => (IX.get('branches', id || 'main') || {}).name || 'Main Shop';
 /* every new record remembers its branch and who made it */
-IX.stampNew = (kind, o) => { if (['docs', 'jobs', 'loads', 'closings', 'expenses', 'used', 'hr'].includes(kind)) { if (!o.branch && IX.branchOn()) o.branch = IX.branch() || 'main'; if (!o.by && IX.me) o.by = IX.me.name; } };
+IX.stampNew = (kind, o) => { if (['docs', 'jobs', 'loads', 'closings', 'expenses', 'used', 'hr', 'orders', 'builds', 'supclaims', 'rolls', 'appts'].includes(kind)) { if (!o.branch && IX.branchOn()) o.branch = IX.branch() || 'main'; if (!o.by && IX.me) o.by = IX.me.name; } };
 
 /* ================= IMEI / SERIAL NUMBERS ================= */
 IX.imeiKey = s => String(s || '').replace(/[\s\-]/g, '').toUpperCase();
@@ -95,7 +97,7 @@ IX.imeiBox = (it, i, type) => { if (!['invoice', 'receipt', 'credit', 'bill', 'p
 /* warranty in months, printed on the bill and used by IMEI Search */
 IX.warrantyOf = it => num(it.warranty ?? (it.pid ? (IX.get('products', it.pid) || {}).warranty : 0));
 IX.warrantyTill = (d, it) => { const m = IX.warrantyOf(it); return m > 0 ? IX.addMonths(d.date, m) : ''; };
-IX.lineExtra = (doc, it) => { const t = T[doc.type]; const out = []; if ((it.imeis || []).length) out.push('IMEI: ' + it.imeis.join(', ')); if (t && t.sale && doc.type !== 'credit' && doc.type !== 'delivery') { const m = IX.warrantyOf(it); if (m > 0) out.push(`Warranty: ${m} Month${m === 1 ? '' : 's'}${doc.type === 'invoice' || doc.type === 'receipt' ? ', Till ' + IX.fmtD(IX.warrantyTill(doc, it)) : ''}`); } return out; };
+IX.lineExtra = (doc, it) => { const t = T[doc.type]; const out = []; if ((it.imeis || []).length) out.push('IMEI: ' + it.imeis.join(', ')); if (t && t.sale && doc.type !== 'credit' && doc.type !== 'delivery') { const m = IX.warrantyOf(it); if (m > 0) out.push(`Warranty: ${m} Month${m === 1 ? '' : 's'}${doc.type === 'invoice' || doc.type === 'receipt' ? ', Till ' + IX.fmtD(IX.warrantyTill(doc, it)) : ''}`); } if (IX.lineMore) IX.lineMore(doc, it, out); return out; };
 
 /* ================= INSTALLMENT PLANS ================= */
 /* the plan sits on the bill; what is paid is worked out from the bill's own payments, so the two can never disagree */
@@ -135,7 +137,7 @@ IX.photoSlots = (host, store, slots) => { const draw = async () => { host.innerH
 IX.ico = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
 IX.kpis = list => `<div class="grid kp ${list.length === 4 ? 'g4' : 'g3'}" style="margin-bottom:14px">${list.map(([l, v, c, raw]) => `<div class="card kpi ${c || ''}"><div class="lbl">${esc(l)}</div><div class="val ${raw ? '' : 'money'}">${esc(raw ? v : IX.money(v))}</div></div>`).join('')}</div>`;
 IX.head = (h, p, acts = '') => `<div class="page-h"><div><h1>${esc(h)}</h1><p>${esc(p)}</p></div><div class="row">${acts}</div></div>`;
-IX.nextNo = (kind, pre) => pre + '-' + String(IX.S[kind].reduce((a, x) => Math.max(a, num(String(x.no || '').split('-')[1])), 0) + 1).padStart(4, '0');
+IX.nextNo = (kind, pre) => pre + '-' + String(IX.S[kind].concat(IX.S.trash.filter(t => t.k === kind).map(t => t.o)).reduce((a, x) => (String(x.no || '').startsWith(pre + '-') ? Math.max(a, num(String(x.no).split('-')[1])) : a), 0) + 1).padStart(4, '0');
 IX.waLink = (phone, text) => `https://wa.me/${IX.waNumber(phone)}?text=${encodeURIComponent(text)}`;
 IX.openWa = (phone, text) => { if (!phone) { IX.toast('No Mobile Number Saved.', 'err'); return; } const a = document.createElement('a'); a.href = IX.waLink(phone, text); a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); };
 IX.shopSign = () => IX.S.settings.company.name ? '\n\n' + IX.S.settings.company.name + (IX.S.settings.company.phone ? '\n' + IX.S.settings.company.phone : '') : '';

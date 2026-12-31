@@ -8,7 +8,7 @@ const apiReady = (async () => { const list = (BUILD && BUILD.apis) || [API]; if 
   for (const u of list) { try { const c = new AbortController(); setTimeout(() => c.abort(), 6000); const r = await fetch(u + '/api/health', { signal: c.signal }); const j = r.ok ? await r.json().catch(() => null) : null; if (j && j.app === 'INVOXA Cloud') { API = u; return; } } catch (e) {} } })();
 const N = window.native || null;
 document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && /nexorallc\.co/.test(t.src || '')) t.remove(); }, true);
-const A = IX.Account = { enabled: !!BUILD, token: '', me: null, org: null, license: null, pub: null, plans: null, cfg: null };
+const A = IX.Account = { enabled: !!BUILD && !IX.demo, token: '', me: null, org: null, license: null, pub: null, plans: null, cfg: null };
 
 /* ---------------- secure local storage ---------------- */
 const KS = 'invoxa.acct';
@@ -19,11 +19,11 @@ const persist = () => saveStore(ST);
 
 /* ---------------- device identity ---------------- */
 async function device() {
-  if (N && N.deviceInfo) { const d = await N.deviceInfo(); return { hash: d.hash, name: d.name, os: d.os, platform: 'desktop' }; }
+  if (N && N.deviceInfo) { const d = await N.deviceInfo(); return { hash: d.hash, name: d.name, os: d.os, platform: 'desktop', version: BUILD.version, app: BUILD.store ? 'store' : 'desktop' }; }
   if (!ST.dev) { ST.dev = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join(''); persist(); }
   const ua = navigator.userAgent; const mob = BUILD.platform === 'mobile' || /Android|iPhone|iPad/i.test(ua);
   const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows' : /Mac/i.test(ua) ? 'macOS' : 'Web';
-  return { hash: ST.dev, name: (mob ? os + ' Phone' : os + ' Browser'), os, platform: mob ? 'mobile' : 'web' };
+  return { hash: ST.dev, name: (mob ? os + ' Phone' : os + ' Browser'), os, platform: mob ? 'mobile' : 'web', version: BUILD.version, app: BUILD.platform };
 }
 
 /* ---------------- API ---------------- */
@@ -217,10 +217,11 @@ function planCards(current) {
 }
 function planScreen(expired) {
   return new Promise(resolve => {
-    const el = shell(`<h2>${expired ? 'Your Plan Has Ended' : 'Choose Your Plan'}</h2><p class="ac-sub">${expired ? 'Your free trial or plan is over. Pick a plan to continue — your data is safe.' : 'Unlock INVOXA on your systems.'}</p>${planCards(A.org?.plan)}
+    const el = shell(`<h2>${expired ? 'Your Plan Has Ended' : 'Choose Your Plan'}</h2><p class="ac-sub">${expired ? 'Your free trial or plan is over. Pick a plan to continue — your data is safe.' : 'Unlock INVOXA on your systems.'}</p>${expired && (!ST.why || ST.why !== ((A.org && A.org.expires) || 1)) ? `<div class="why" id="whyB"><b>Before You Go, What Went Wrong?</b><div class="row">${[['price', 'Too Expensive'], ['hard', 'Hard To Use'], ['missing', 'A Feature Is Missing'], ['closed', 'My Shop Is Closed'], ['other', 'Another Reason']].map(([k, l]) => `<button type="button" class="btn sm" data-why="${k}">${l}</button>`).join('')}</div></div>` : ''}${planCards(A.org?.plan)}
       <div class="ac-links"><a href="#" id="acOut">Sign Out</a><a href="#" id="acRe">I Already Paid — Check Again</a></div>`);
     el.querySelector('.ac-wrap').classList.add('wide');
     el.onclick = async e => {
+      const w = e.target.closest('[data-why]'); if (w) { const send = async note => { try { await api('/api/leave-reason', { method: 'POST', body: { org: ST.org, reason: w.dataset.why, note } }); ST.why = (A.org && A.org.expires) || 1; persist(); } catch (x) {} }; await send(''); el.querySelector('#whyB').innerHTML = '<b>Thank You. Tell Us A Little More?</b><div class="row" style="flex-wrap:nowrap"><input class="in" id="whyN" maxlength="400" aria-label="Your Message" placeholder="What Should We Fix? (Optional)"><button type="button" class="btn" id="whyS">Send</button></div>'; el.querySelector('#whyS').onclick = async () => { await send(el.querySelector('#whyN').value); el.querySelector('#whyB').innerHTML = '<b>Thank You. Our Team Reads Every Message.</b>'; }; return; }
       const b = e.target.closest('.pl-buy'); if (b) { await checkout(b.dataset.plan); }
       if (e.target.id === 'acOut') { e.preventDefault(); await signOut(true); resolve(); }
       if (e.target.id === 'acRe') { e.preventDefault(); try { await storeSync(true); } catch (x) {} resolve(); }
@@ -372,6 +373,7 @@ function paintPlanChip() {
   el.classList.toggle('warn', days !== null && days <= 3);
 }
 A.paint = paintPlanChip;
+document.addEventListener('click', async e => { const b = e.target.closest && e.target.closest('[data-rcp]'); if (!b) return; b.disabled = true; try { const r = await api(`/api/orders/${encodeURIComponent(b.dataset.rcp)}/receipt`); await IX.saveFile(r.name, new Blob([Uint8Array.from(atob(r.data), c => c.charCodeAt(0))], { type: 'application/pdf' }), 'application/pdf'); } catch (x) { IX.toast(x.message, 'err'); } b.disabled = false; });
 IX.route && IX.route('account', async v => {
   const me0 = A.me;
   if (!A.enabled) { v.innerHTML = IX.empty('Free Demo', 'Accounts, plans and cloud sync are available in the INVOXA app.'); return; }
@@ -395,7 +397,7 @@ IX.route && IX.route('account', async v => {
     <div class="card"><div class="card-h"><h3>Team Members</h3></div>${owner ? `<div class="row" style="flex-wrap:nowrap;margin-bottom:10px"><input class="in sm" id="tmE" type="email" placeholder="Member Email"><button class="btn sm primary" id="tmA">Give Access</button></div><p class="dim" style="font-size:13px;margin-top:0">Members sign in with their own email and work on this business. Their PCs count towards your systems.</p>` : ''}
       ${o.team.map(t => `<div class="ac-row"><div><b>${esc(t.email)}</b><small>${t.status === 'active' ? 'Active' : 'Invited — Waiting To Sign Up'}</small></div>${owner ? `<button class="btn sm danger" data-tm="${esc(t.id)}">Remove</button>` : ''}</div>`).join('') || '<p class="dim">No Team Members Yet.</p>'}</div></div>
    <div class="grid g2" style="margin-top:16px">
-    <div class="card"><div class="card-h"><h3>My Orders</h3></div>${me.orders.map(x => `<div class="ac-row"><div><b>${esc(x.ref)} · ${esc(x.plan)}</b><small>${new Date(x.created).toLocaleString()} · ${x.method === 'usdt' ? esc(x.amount_usdt) + ' USDT' : rs(x.amount_pkr)}${x.admin_note ? ' · ' + esc(x.admin_note) : ''}</small></div><span class="pill ${x.status === 'paid' ? 'paid' : x.status === 'rejected' || x.status === 'expired' ? 'overdue' : 'partial'}">${esc(x.status === 'review' ? 'Under Review' : x.status[0].toUpperCase() + x.status.slice(1))}</span></div>`).join('') || '<p class="dim">No Orders Yet.</p>'}</div>
+    <div class="card"><div class="card-h"><h3>My Orders</h3></div>${me.orders.map(x => `<div class="ac-row"><div><b>${esc(x.ref)} · ${esc(x.plan)}</b><small>${new Date(x.created).toLocaleString()} · ${x.method === 'usdt' ? esc(x.amount_usdt) + ' USDT' : rs(x.amount_pkr)}${x.admin_note ? ' · ' + esc(x.admin_note) : ''}</small></div><span class="pill ${x.status === 'paid' ? 'paid' : x.status === 'rejected' || x.status === 'expired' ? 'overdue' : 'partial'}">${esc(x.status === 'review' ? 'Under Review' : x.status[0].toUpperCase() + x.status.slice(1))}</span>${x.status === 'paid' ? `<button class="btn sm" data-rcp="${esc(x.id)}">Receipt</button>` : ''}</div>`).join('') || '<p class="dim">No Orders Yet.</p>'}</div>
     <div class="card"><div class="card-h"><h3>Profile</h3></div><div class="fg"><div class="f"><label>Name</label><input class="in" id="pfN" value="${esc(me.user.name)}"></div><div class="f"><label>Email</label><input class="in" value="${esc(me.user.email)}" disabled></div>${owner ? `<div class="f"><label>Business Name</label><input class="in" id="pfB" value="${esc(o.name)}"></div>` : ''}
       <div class="fg c2"><div class="f"><label>Current Password</label><input class="in" id="pfP" type="password"></div><div class="f"><label>New Password</label><input class="in" id="pfNP" type="password"></div></div><button class="btn primary" id="pfS">Save Profile</button></div>
       <p class="dim" style="font-size:13px">Support: <a href="mailto:${esc(A.cfg?.support || 'support@nexorallc.co')}">${esc(A.cfg?.support || 'support@nexorallc.co')}</a></p></div></div>`;
@@ -413,16 +415,18 @@ IX.route && IX.route('account', async v => {
 /* ---------------- cloud sync: owner, team, phone and web share one business ---------------- */
 const Sync = A.Sync = { dirty: new Map(), timer: 0, pulling: false };
 const KINDS = IX.KINDS;
+/* every business of the account has its own records: 'docs' for the first one, 'docs~b1x' for another. The list of businesses is shared */
+const SFX = () => (IX.book === 'main' ? '' : '~' + IX.book); const wire = k => (k === 'books' ? k : k + SFX()); const unwire = k => { const [b, x] = String(k).split('~'); return b === 'books' && !x ? b : (x ? '~' + x : '') === SFX() ? b : ''; };
 /* the list of changes waiting to sync is kept on disk, so work done offline is sent the next time the internet is there */
-const QKEY = () => 'invoxa.syncq.' + (ST.org || '');
+const QKEY = () => 'invoxa.syncq.' + (ST.org || '') + SFX();
 const saveQ = () => { try { localStorage.setItem(QKEY(), JSON.stringify([...Sync.dirty.values()].map(c => ({ kind: c.kind, id: c.id, deleted: c.deleted })))); } catch (e) {} };
 const loadQ = () => { try { for (const c of JSON.parse(localStorage.getItem(QKEY()) || '[]')) Sync.dirty.set(c.kind + ':' + c.id, c); } catch (e) {} };
 const bodyOf = c => { if (c.deleted) return null; if (c.kind === 'settings') { const b = { ...IX.S.settings }; delete b.pinHash; return b; } return (IX.S[c.kind] || []).find(x => x.id === c.id) || null; };
 Sync.mark = (kind, obj, del) => { if (!A.enabled || !ST.token) return; const id = kind === 'settings' ? 'main' : obj.id; Sync.dirty.set(kind + ':' + id, { kind, id, deleted: !!del }); saveQ(); clearTimeout(Sync.timer); Sync.timer = setTimeout(Sync.push, 2500); };
 Sync.push = async () => {
-  if (!Sync.dirty.size || !navigator.onLine) return;
+  clearTimeout(Sync.timer); if (!Sync.dirty.size || !navigator.onLine || IX.Store.frozen) return;
   const batch = [...Sync.dirty.values()].slice(0, 400);
-  const changes = batch.map(c => { const body = bodyOf(c); if (!c.deleted && !body) return null; return { kind: c.kind, id: c.id, body, updated: (body && body.updatedAt) || Date.now(), deleted: c.deleted }; }).filter(Boolean);
+  const changes = batch.map(c => { const body = bodyOf(c); if (!c.deleted && !body) return null; return { kind: wire(c.kind), id: c.id, body, updated: (body && body.updatedAt) || Date.now(), deleted: c.deleted }; }).filter(Boolean);
   try {
     if (changes.length) await api('/api/sync', { method: 'POST', body: { org: ST.org, changes } });
     batch.forEach(c => Sync.dirty.delete(c.kind + ':' + c.id)); saveQ(); IX.setSync && IX.setSync('cloud');
@@ -432,17 +436,17 @@ Sync.push = async () => {
 Sync.pull = async (first) => {
   if (Sync.pulling || !ST.token || !navigator.onLine) return; Sync.pulling = true; let changed = 0;
   try {
-    const key = 'since_' + ST.org; let since = ST[key] || 0;
+    const key = 'since_' + ST.org + SFX(); let since = ST[key] || 0;
     /* this version keeps more kinds of records: read everything once, so nothing saved by a newer app is missed */
-    const kk = 'kinds_' + ST.org; const again = since && ST[kk] !== KINDS.length; if (again) since = 0;
+    const kk = 'kinds_' + ST.org + SFX(); const again = since && ST[kk] !== KINDS.length; if (again) since = 0;
     for (let i = 0; i < 20; i++) {
       const r = await api(`/api/sync?org=${encodeURIComponent(ST.org)}&since=${since}`);
       for (const rec of r.records) {
+        since = Math.max(since, rec.updated); rec.kind = unwire(rec.kind); if (!rec.kind) continue;
         if (rec.kind === 'settings') { if (!rec.deleted && !Sync.dirty.has('settings:main') && (!IX.S.settings.updatedAt || rec.updated >= IX.S.settings.updatedAt)) { const pin = IX.S.settings.pinHash; IX.S.settings = IX.deepMerge(IX.defaultSettings(), rec.body); IX.S.settings.pinHash = pin; changed++; } }
         else if (KINDS.includes(rec.kind) && !Sync.dirty.has(rec.kind + ':' + rec.id)) { const arr = IX.S[rec.kind]; const i2 = arr.findIndex(x => x.id === rec.id);
           if (rec.deleted) { if (i2 >= 0) { arr.splice(i2, 1); changed++; } }
           else if (i2 < 0 || (arr[i2].updatedAt || 0) <= rec.updated) { if (i2 >= 0) arr[i2] = rec.body; else arr.push(rec.body); changed++; } }
-        since = Math.max(since, rec.updated);
       }
       if (!r.more) break;
     }
@@ -461,7 +465,7 @@ Sync.start = () => {
   const q = IX.Store.queue.bind(IX.Store);
   IX.Store.queue = (kind, obj, del) => { q(kind, obj, del); Sync.mark(kind, obj, del); };
   loadQ();
-  if (navigator.onLine) { Sync.pull(true).then(() => Sync.push()); } else IX.setSync && IX.setSync('local');
+  if (navigator.onLine) { Sync.first = Sync.pull(true); Sync.first.then(() => Sync.push()); } else IX.setSync && IX.setSync('local');
   setInterval(() => Sync.pull(), 30000);
   window.addEventListener('focus', () => Sync.pull());
   window.addEventListener('online', () => { Sync.push(); Sync.pull(); });

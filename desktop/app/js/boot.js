@@ -65,18 +65,21 @@ async function desktopSetup() {
 /* first run */
 IX.onboard = onboard;
 function onboard() {
-  const s = IX.S.settings;
+  const s = IX.S.settings; const sel = IX.bizOf().slice();
   const m = IX.modal({ title: 'Welcome To INVOXA', size: 'wide', body: `<div class="grid" style="grid-template-columns:140px minmax(0,1fr);gap:18px;align-items:center" id="obg">
     <svg viewBox="0 0 120 120" style="width:130px;animation:float 4s ease-in-out infinite;filter:drop-shadow(0 16px 30px rgba(0,168,98,.35))"><use href="#ix-mark"/></svg>
     <div><h2 style="font-size:26px">Free Invoicing, POS & Stock — Set Up In 30 Seconds</h2><p class="muted">Tell Us Your Business Name. You Can Add Your Logo, Bank Details And Thermal Printer Later In Settings.</p></div></div>
     <div class="fg c2" style="margin-top:14px"><div class="f"><label>Business Name</label><input class="in" id="obn" placeholder="E.g. Ray Perfumes"></div><div class="f"><label>Phone / WhatsApp</label><input class="in" id="obp"></div>
-    <div class="f"><label>Currency</label><select class="in" id="obc">${IX.CURRENCIES.map(([c, n]) => `<option value="${c}" ${c === s.currency ? 'selected' : ''}>${c} · ${n}</option>`).join('')}</select></div><div class="f"><label>City</label><input class="in" id="obcity"></div></div>
-    <label class="switch" style="margin-top:12px"><input type="checkbox" id="obs" checked>Load Sample Data So I Can Explore (Removable Any Time)</label>`,
+    <div class="f"><label for="obc">Country</label><select class="in" id="obc">${IX.COUNTRIES.map(c => c.name).sort().map(c => `<option ${c === (s.country || s.company.country || 'Pakistan') ? 'selected' : ''}>${c}</option>`).join('')}</select></div><div class="f"><label>City</label><input class="in" id="obcity"></div></div>
+    <h3 class="ch" style="margin-top:18px">What Is Your Business? <span class="dim" style="font-weight:500;font-size:13px">Choose One Or More</span></h3>${IX.bizGrid(sel)}
+    <label class="switch" style="margin-top:12px"><input type="checkbox" id="obs">Load Sample Data So I Can Explore (Removable Any Time)</label>`,
     foot: `<button class="btn" data-skip>Skip</button><button class="btn primary" data-go><svg class="i"><use href="#i-check"/></svg>Start Using INVOXA</button>` });
   if (innerWidth < 600) m.querySelector('#obg').style.gridTemplateColumns = 'minmax(0,1fr)';
+  IX.bizClicks(m, sel);
   const finish = (save) => {
-    if (save) { const name = m.querySelector('#obn').value.trim(); const cur = IX.CURRENCIES.find(c => c[0] === m.querySelector('#obc').value);
-      IX.saveSettings({ company: { name: name || s.company.name, phone: m.querySelector('#obp').value.trim(), city: m.querySelector('#obcity').value.trim() }, currency: cur[0], symbol: cur[2], onboarded: true });
+    IX.newsMute(IX.RELEASE.id); s.bizAsked = 1;
+    if (save) { const name = m.querySelector('#obn').value.trim(); IX.setCountry(m.querySelector('#obc').value); if (sel.length) IX.applyBiz(sel, true);
+      IX.saveSettings({ company: { name: name || s.company.name, phone: m.querySelector('#obp').value.trim(), city: m.querySelector('#obcity').value.trim() }, onboarded: true });
       if (m.querySelector('#obs').checked) IX.loadSample(); }
     else IX.saveSettings({ onboarded: true });
     m.close(); IX.paintMe(); IX.render();
@@ -85,6 +88,9 @@ function onboard() {
   m.querySelector('[data-skip]').onclick = () => finish(false);
 }
 
+/* a new account is welcomed; everyone else sees what is new, or is asked once for the kind of business */
+function welcome(x) { const s = IX.S.settings; if (document.querySelector('.modal-bg') || !$('#lock').hidden) return; if (!s.onboarded && !IX.hasLocalData()) { if (x !== 'late' && !IX.me && IX.book === 'main') IX.demo ? IX.demoStart() : onboard(); return; } if (!IX.maybeNews()) askBiz(); }
+function askBiz() { const s = IX.S.settings; if (s.biz || s.bizAsked || IX.me || IX.demo) return; s.bizAsked = 1; IX.save('settings', s, true); IX.chooseBiz(); }
 function automation() {
   const r = IX.runRecurring(); const e = IX.runRepeatExpenses();
   if (r || e) IX.toast([r && `${r} Recurring Invoice${r > 1 ? 's' : ''} Created`, e && `${e} Repeating Expense${e > 1 ? 's' : ''} Added`].filter(Boolean).join(' · '));
@@ -158,8 +164,8 @@ function wire() {
   }
   if (IX.lockNeeded()) { $('#app').style.visibility = 'hidden'; await IX.lock(); } $('#app').style.visibility = '';
   IX.paintLock(); IX.paintBranch(); IX.Photos.push(); IX.paintMe(); IX.paintSound();
-  automation();
-  IX.render();
+  automation(); IX.startDaily();
+  IX.render(); Promise.race([(IX.Account && IX.Account.Sync && IX.Account.Sync.first) || Promise.resolve(), new Promise(r => setTimeout(() => r('late'), 15000))]).then(x => setTimeout(() => welcome(x), 700));
   desktopSetup();
   if (IX.Store.pending.size) IX.Store.flush();
   console.info('INVOXA ready in', Math.round(performance.now() - t0), 'ms');

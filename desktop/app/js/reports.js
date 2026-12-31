@@ -103,18 +103,19 @@ IX.route('dashboard', v => {
     if (e.target.closest('[data-hidesetup]')) { IX.saveSettings({ hideSetup: true }); return IX.render(); }
     if (e.target.closest('[data-allalerts]')) return IX.alertsPanel();
   });
-  IX.onData = () => IX.render();
+  IX.dashApply(v); IX.onData = () => IX.render();
 });
 function alertRow(a) {
+  if (a.kind === 'note') return `<div class="alert-it click" data-go="${esc(a.go)}" style="cursor:pointer"><span class="ic" style="background:var(--${a.bad ? 'coral' : 'violet'}-s);color:var(--${a.bad ? 'coral' : 'violet'})"><svg class="i" style="width:16px"><use href="#i-${a.icon || 'bell'}"/></svg></span><div class="grow"><b>${esc(a.title)}</b><div class="dim" style="font-size:12px">${esc(a.sub || '')}</div></div></div>`;
   if (a.kind === 'cheque') return `<div class="alert-it click" data-go="cheques" style="cursor:pointer"><span class="ic" style="background:var(--amber-s);color:var(--amber)"><svg class="i" style="width:16px"><use href="#i-receipt"/></svg></span><div class="grow"><b>Cheque ${esc(a.c.no)} ${a.days > 0 ? 'Tomorrow' : a.days === 0 ? 'Today' : 'Date Passed'}</b><div class="dim" style="font-size:12px">${a.c.dir === 'in' ? 'From' : 'To'} ${esc(a.c.party)} · ${esc(IX.money(a.c.amount))}</div></div></div>`;
   if (a.kind === 'overdue' || a.kind === 'billdue') { const c = IX.calc(a.doc); return `<div class="alert-it click" data-doc="${a.doc.id}" style="cursor:pointer"><span class="ic" style="background:var(--coral-s);color:var(--coral)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.doc.number)}</b> ${a.kind === 'billdue' ? 'Bill To Pay' : 'Overdue'} ${a.days} Day${a.days === 1 ? '' : 's'}<div class="dim" style="font-size:12px">${esc(IX.party(a.doc).name || '')} · ${esc(IX.money(a.late ? a.late.amount : c.due))}${a.late ? ' Installment' : ''}</div></div></div>`; }
   if (a.kind === 'stock') return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:var(--amber-s);color:var(--amber)"><svg class="i" style="width:16px"><use href="#i-box"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.q <= 0 ? 'Out Of Stock' : 'Only ' + IX.fmtN(a.q, 0) + ' Left'} · Reorder Soon</div></div></div>`;
   return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:var(--violet-s);color:var(--violet)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.days < 0 ? 'Expired ' + (-a.days) + ' Days Ago' : 'Expires In ' + a.days + ' Days'}</div></div></div>`;
 }
 IX.alertsPanel = () => {
-  const al = IX.alerts();
-  const m = IX.modal({ title: 'Alerts & Reminders', size: 'wide', body: al.length ? `<div style="display:grid;gap:8px">${al.map(alertRow).join('')}</div>
-    ${al.some(a => a.kind === 'overdue') ? `<div class="card" style="margin-top:14px;background:var(--mist);border:0"><b>Automatic Reminders</b><p class="muted" style="margin:6px 0 10px">Send A Polite WhatsApp Reminder To Every Overdue Customer With A Phone Number.</p><div style="display:grid;gap:6px">${al.filter(a => a.kind === 'overdue').map(a => { const p = IX.party(a.doc); return p.phone ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(String(p.phone).replace(/\D/g, '').replace(/^0/, '92'))}?text=${encodeURIComponent(`Assalam-o-Alaikum ${p.name}, a gentle reminder that ${a.late ? 'the installment for bill' : 'invoice'} ${a.doc.number} of ${IX.money(a.late ? a.late.amount : IX.calc(a.doc).due)} was due on ${IX.fmtD(a.late ? a.late.date : a.doc.due)}. Kindly arrange payment. Thank you! — ${IX.S.settings.company.name}`)}"><svg class="i"><use href="#i-whatsapp"/></svg>Remind ${esc(p.name)} · ${esc(a.doc.number)}</a>` : ''; }).join('')}</div></div>` : ''}`
+  const al = IX.alerts(); const seen = { ...IX.seenKeys() }; const fresh = a => !seen[IX.alertKey(a)]; const show = al.slice().sort((a, b) => fresh(b) - fresh(a)); IX.seeAll();
+  const m = IX.modal({ title: 'Alerts & Reminders', size: 'wide', body: al.length ? `<div style="display:grid;gap:8px">${show.map(a => fresh(a) ? alertRow(a).replace('class="alert-it', 'class="alert-it new') : alertRow(a)).join('')}</div>
+    ${al.some(a => a.kind === 'overdue') ? `<div class="card" style="margin-top:14px;background:var(--mist);border:0"><b>Automatic Reminders</b><p class="muted" style="margin:6px 0 10px">Send A Polite WhatsApp Reminder To Every Overdue Customer With A Phone Number.</p><div style="display:grid;gap:6px">${al.filter(a => a.kind === 'overdue').map(a => { const p = IX.party(a.doc); return p.phone ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(IX.waNumber(p.phone))}?text=${encodeURIComponent(`Assalam-o-Alaikum ${p.name}, a gentle reminder that ${a.late ? 'the installment for bill' : 'invoice'} ${a.doc.number} of ${IX.money(a.late ? a.late.amount : IX.calc(a.doc).due)} was due on ${IX.fmtD(a.late ? a.late.date : a.doc.due)}. Kindly arrange payment. Thank you! — ${IX.S.settings.company.name}`)}"><svg class="i"><use href="#i-whatsapp"/></svg>Remind ${esc(p.name)} · ${esc(a.doc.number)}</a>` : ''; }).join('')}</div></div>` : ''}`
     : IX.empty('All Clear', 'No Overdue Invoices, Low Stock Or Expiring Products.') });
   m.addEventListener('click', e => { const go = e.target.closest('[data-go]'); if (go) { m.close(); return IX.go(go.dataset.go); } const r = e.target.closest('[data-doc]'); if (r) { m.close(); IX.viewDoc(r.dataset.doc); } const p = e.target.closest('[data-prod]'); if (p) { m.close(); IX.editProduct(p.dataset.prod); } });
 };
@@ -180,7 +181,7 @@ function build(k, a, b) {
     }
     case 'product': case 'category': {
       const m = {}; for (const d of sd) { const c = IX.calc(d); const g = sign(d); (d.items || []).forEach((it, i) => { const p = it.pid && IX.get('products', it.pid); const key = k === 'product' ? (it.name || '—') : ((p && p.category) || 'Uncategorised');
-        const o = m[key] = m[key] || [key, 0, 0, 0, 0, 0]; const net = c.lines[i].total - c.lines[i].tax; const cost = num(it.qty) * num(it.cost ?? (p ? p.cost : 0)); o[1] += g * num(it.qty); o[2] += g * net; o[3] += g * cost; o[4] += g * (net - cost); }); }
+        const o = m[key] = m[key] || [key, 0, 0, 0, 0, 0]; const net = c.lines[i].total - c.lines[i].tax; const cost = num(it.qty) * num(it.cost ?? (p ? p.cost : 0)); o[1] += g * IX.sq(it); o[2] += g * net; o[3] += g * cost; o[4] += g * (net - cost); }); }
       const rows = Object.values(m).map(r => [r[0], r[1], r[2], r[3], r[4], r[2] ? (r[4] / r[2] * 100).toFixed(1) + '%' : '—']).sort((x, y) => y[2] - x[2]);
       return { cols: [[k === 'product' ? 'Product' : 'Category'], ['Qty Sold', 'r'], ['Revenue (Net)', 'r', 'm'], ['Cost', 'r', 'm'], ['Profit', 'r', 'm'], ['Margin', 'r']], rows, foot: ['Total', tot(rows, 1), tot(rows, 2), tot(rows, 3), tot(rows, 4), ''],
         kpis: [['Revenue', tot(rows, 2)], ['Cost Of Goods', tot(rows, 3)], ['Gross Profit', tot(rows, 4)], ['Margin', tot(rows, 2) ? tot(rows, 4) / tot(rows, 2) * 100 : 0, 'pct']],
@@ -250,7 +251,7 @@ function build(k, a, b) {
     }
     case 'movement': {
       const m = new Map(IX.S.products.filter(p => !p.service).map(p => [p.id, [p.name, IX.openingOf(p, IX.branchOn() ? IX.branch() : ''), 0, 0, 0, 0]]));
-      for (const d of IX.S.docs) { if (!live(d) || !inR(d.date)) continue; for (const it of d.items || []) { const o = m.get(it.pid); if (!o) continue; const q = num(it.qty);
+      for (const d of IX.S.docs) { if (!live(d) || !inR(d.date)) continue; for (const it of d.items || []) { const o = m.get(it.pid); if (!o) continue; const q = IX.sq(it);
         if (d.type === 'bill') o[2] += q; else if (d.type === 'invoice' || d.type === 'receipt') o[3] += q; else if (d.type === 'credit') o[4] += q; else if (d.type === 'preturn') o[2] -= q; } }
       const sm = IX.stockMap(); const rows = [...m.entries()].map(([id, o]) => [o[0], o[1], o[2], o[3], o[4], sm.get(id) || 0]);
       return { cols: [['Product'], ['Opening', 'r'], ['Purchased', 'r'], ['Sold', 'r'], ['Returned', 'r'], ['Current Stock', 'r']], rows, foot: ['Total', tot(rows, 1), tot(rows, 2), tot(rows, 3), tot(rows, 4), tot(rows, 5)] };

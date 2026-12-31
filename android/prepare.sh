@@ -56,3 +56,6 @@ J
 MAN=android/app/src/main/AndroidManifest.xml
 grep -q com.whatsapp.w4b $MAN || sed -i 's#</manifest>#    <queries><package android:name="com.whatsapp" /><package android:name="com.whatsapp.w4b" /></queries>\n</manifest>#' $MAN
 grep -q com.whatsapp.w4b $MAN
+# camera: scan a barcode with the phone (asked only when the scanner is opened; phones without a camera can still install it)
+grep -q android.permission.CAMERA $MAN || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>#' $MAN
+grep -q android.permission.CAMERA $MAN

@@ -10,8 +10,9 @@ IX.waNumber = (raw) => {
   const t = String(raw || '').trim(); let n = t.replace(/\D/g, '');
   if (t.startsWith('+')) return n;
   if (n.startsWith('00')) return n.slice(2);
-  if (n.startsWith('0')) return '92' + n.slice(1);
-  return n.length === 10 && n[0] === '3' ? '92' + n : n;
+  const c = IX.dial(); if (n.startsWith('0')) return c + n.slice(1);
+  if (c === '92') return n.length === 10 && n[0] === '3' ? '92' + n : n;
+  return n.length <= 10 && !(n.startsWith(c) && n.length > 9) ? c + n : n;
 };
 const goodNumber = raw => { const n = IX.waNumber(raw); return n.length >= 10 && n.length <= 15; };
 

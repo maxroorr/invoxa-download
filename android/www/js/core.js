@@ -77,19 +77,25 @@ function defaultSettings() {
 IX.defaultSettings = defaultSettings;
 
 IX.S = { settings: defaultSettings(), docs: [], customers: [], suppliers: [], products: [], expenses: [], investors: [] };
-const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses', 'investors', 'jobs', 'cheques', 'loads', 'closings', 'staff', 'hr', 'branches', 'transfers', 'bundles', 'used', 'ratelog'];
+const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses', 'investors', 'jobs', 'cheques', 'loads', 'closings', 'staff', 'hr', 'branches', 'transfers', 'bundles', 'used', 'ratelog',
+  /* 1.8 */ 'held', 'orders', 'measures', 'appts', 'vehicles', 'members', 'projects', 'times', 'builds', 'supclaims', 'rolls', 'tables', 'trash', 'trail', 'books'];
 for (const k of KINDS) IX.S[k] = IX.S[k] || [];
-IX.KINDS = KINDS;
+IX.KINDS = KINDS; IX.DATA_KINDS = KINDS.filter(k => k !== 'books' && k !== 'trail');
 
 /* ---------- persistence ---------- */
 const LS_KEY = 'invoxa.v1';
+/* one account can keep more than one business: each has its own data file, 'main' is the first one */
+IX.demo = !!(window.INVOXA_BUILD && window.INVOXA_BUILD.platform === 'web' && /[?&]demo=1/.test(location.search));
+IX.book = 'main'; if (!IX.demo) try { IX.book = localStorage.getItem('invoxa.book') || 'main'; } catch (e) {}
+IX.lsKey = (b = IX.book) => b === 'main' ? LS_KEY : `${LS_KEY}~${b}`;
 const Store = IX.Store = {
   db: null, uid: null, cloud: false, pending: new Map(), timer: null, busy: false, listeners: new Set(),
   onChange(fn) { this.listeners.add(fn); },
   emit(what) { for (const fn of this.listeners) try { fn(what); } catch (e) { console.error(e); } },
   loadLocal() {
+    if (IX.demo) return false;
     try {
-      const raw = localStorage.getItem(LS_KEY);
+      let raw = localStorage.getItem(IX.lsKey());
       if (!raw) return false;
       const d = JSON.parse(raw);
       IX.S.settings = deepMerge(defaultSettings(), d.settings || {});
@@ -102,8 +108,9 @@ const Store = IX.Store = {
     this._lt = setTimeout(() => this.writeLocal(), 700);
   },
   writeLocal() {
+    if (IX.demo) return;
     clearTimeout(this._lt); this._lt = 0;
-    try { localStorage.setItem(LS_KEY, JSON.stringify(IX.S)); } catch (e) { if (!this._full) { this._full = true; IX.toast && IX.toast(IX.Account && IX.Account.enabled ? 'Could Not Save To Disk, This Browser Is Full. Your Data Is Still Saved In Your INVOXA Account.' : 'Could Not Save To Disk, This Browser Is Full.', 'err'); } }
+    try { localStorage.setItem(IX.lsKey(), JSON.stringify(IX.S)); } catch (e) { if (!this._full) { this._full = true; IX.toast && IX.toast(IX.Account && IX.Account.enabled ? 'Could Not Save To Disk, This Browser Is Full. Your Data Is Still Saved In Your INVOXA Account.' : 'Could Not Save To Disk, This Browser Is Full.', 'err'); } }
   },
   key(kind, id) { return `${kind}_${id}`.replace(/[^A-Za-z0-9_\-.~:@+]/g, '_'); },
   col() { return this.db.collection('data/users/' + this.uid); },
@@ -184,7 +191,7 @@ IX.need = (...names) => Promise.all(names.map(n => _libs[n] || (_libs[n] = new P
   sc.onload = () => res(); sc.onerror = () => { delete _libs[n]; rej(new Error('Could Not Load ' + n)); };
   document.head.appendChild(sc);
 }))));
-IX.resetLocalData = () => { IX.bump(); for (const k of KINDS) IX.S[k] = []; IX.S.settings = defaultSettings(); Store.saveLocal(); IX.Photos && IX.Photos.clear(); };
+IX.resetLocalData = () => { IX.bump(); for (const k of KINDS) IX.S[k] = []; IX.S.settings = defaultSettings(); try { for (const k of Object.keys(localStorage)) if (k.startsWith(LS_KEY + '~')) localStorage.removeItem(k); localStorage.removeItem('invoxa.book'); } catch (e) {} IX.book = 'main'; if (window.native && window.native.clearBooks) window.native.clearBooks(); Store.saveLocal(); IX.Photos && IX.Photos.clear(); };
 function deepMerge(a, b) {
   if (Array.isArray(b)) return b.slice();
   if (b && typeof b === 'object') { const o = { ...a }; for (const k of Object.keys(b)) o[k] = (a && typeof a[k] === 'object' && !Array.isArray(a[k]) && a[k]) ? deepMerge(a[k], b[k]) : b[k]; return o; }
@@ -200,12 +207,14 @@ IX.index = kind => { const c = _idx[kind]; if (c && c.v === IX.ver && c.n === IX
 IX.memo = (key, fn) => { const c = _idx['@' + key]; if (c && c.v === IX.ver) return c.m; const m = fn(); _idx['@' + key] = { v: IX.ver, m }; return m; };
 /* CRUD */
 IX.save = (kind, obj, quiet) => {
+  if (IX.readOnly && IX.readOnly(kind)) return obj;
+  const was = kind !== 'settings' && obj.id ? IX.get(kind, obj.id) : null; IX.beforeSave && IX.beforeSave(kind, obj, was);
   obj.updatedAt = Date.now();
   if (kind === 'settings') { IX.bump(true); IX.S.settings = obj; Store.queue('settings', { ...obj, id: 'main' }); }
   else {
     if (!obj.id) obj.id = uid(kind[0]);
-    if (!obj.createdAt) obj.createdAt = Date.now();
-    IX.stampNew && IX.stampNew(kind, obj);
+    const fresh = !obj.createdAt; if (fresh) obj.createdAt = Date.now();
+    IX.stampNew && IX.stampNew(kind, obj); IX.logSave && IX.logSave(kind, obj, was, fresh);
     /* remember the categories an item had when it was sold, so later category changes never rewrite past investor earnings */
     if (kind === 'docs' && DOC_TYPES[obj.type]?.sale) for (const it of obj.items || []) if (it.pid && (!it.pcs || it.pcs.p !== it.pid)) { const p = IX.get('products', it.pid); if (p && IX.pcats) it.pcs = { p: it.pid, c: IX.pcats(p).slice() }; }
     const arr = IX.S[kind]; const i = arr.findIndex(x => x.id === obj.id);
@@ -217,14 +226,16 @@ IX.save = (kind, obj, quiet) => {
   if (!quiet) Store.emit(kind);
   return obj;
 };
-IX.remove = (kind, id) => {
+IX.remove = (kind, id, forGood) => {
+  if (IX.readOnly && IX.readOnly(kind)) return;
   const arr = IX.S[kind]; const i = arr.findIndex(x => x.id === id);
   if (i < 0) return;
-  const [o] = arr.splice(i, 1); IX.bump(kind === 'products');
+  const [o] = arr.splice(i, 1); IX.bump(kind === 'products'); if (!forGood && IX.toBin) IX.toBin(kind, [o]);
   Store.queue(kind, o, true); Store.saveLocal(); Store.emit(kind);
 };
 /* save many records in ONE pass (imports, bulk add): one index, one disk write, one redraw */
 IX.saveMany = (kind, objs) => {
+  if (IX.readOnly && IX.readOnly(kind)) return objs;
   const arr = IX.S[kind]; const at = new Map(arr.map((x, i) => [x.id, i])); const now = Date.now(); let costs = false;
   for (const obj of objs) {
     obj.updatedAt = now; if (!obj.id) obj.id = uid(kind[0]) + Math.random().toString(36).slice(2, 5); if (!obj.createdAt) obj.createdAt = now;
@@ -315,7 +326,7 @@ function calcRaw(doc) {
   if (doc.roundTotal ?? s.auto.roundTotal) { const r = Math.round(total); roundOff = r - total; total = r; }
   total = round(total, 4);
   const paid = (doc.payments || []).reduce((a, p) => a + num(p.amount), 0);
-  const cost = (doc.items || []).reduce((a, it) => { const p = it.pid && IX.get('products', it.pid); return a + num(it.qty) * num(it.cost ?? (p ? p.cost : 0)); }, 0);
+  const cost = (doc.items || []).reduce((a, it) => { const p = it.pid && IX.get('products', it.pid); return a + num(it.qty) * num(it.cost ?? (p ? num(p.cost) * (num(it.per) || 1) : 0)); }, 0);
   return { gross, lineDisc, docDisc, discount: lineDisc + docDisc, subtotal, taxable, tax, taxBy, fees, feeRows, ship, roundOff, total, paid, due: round(total - paid, 4), lines, cost, profit: (incl ? taxable : subtotal) - cost };
 }
 
@@ -359,18 +370,30 @@ function stockRaw(b) {
   const m = new Map(IX.S.products.map(p => [p.id, IX.openingOf(p, b)]));
   for (const d of IX.S.docs) {
     const t = DOC_TYPES[d.type]; if (!t || !t.stock || d.void || d.status === 'draft' || !inB(d.branch, b)) continue;
-    for (const it of d.items || []) if (it.pid && m.has(it.pid) && !(it.damaged && d.type === 'credit')) m.set(it.pid, m.get(it.pid) + t.stock * num(it.qty));
+    for (const it of d.items || []) if (it.pid && !(it.damaged && d.type === 'credit')) IX.eachStock(it, (pid, q) => { if (m.has(pid)) m.set(pid, m.get(pid) + t.stock * q); });
     /* warranty replacement: a new piece went out, the faulty one is back for sale only when it is not damaged */
     for (const c of d.claims || []) if (c.kind === 'replace' && c.damaged && m.has(c.pid)) m.set(c.pid, m.get(c.pid) - num(c.qty));
   }
   if (b) for (const t of IX.S.transfers) for (const it of t.items || []) if (m.has(it.pid)) { if (t.from === b) m.set(it.pid, m.get(it.pid) - num(it.qty)); if (t.to === b) m.set(it.pid, m.get(it.pid) + num(it.qty)); }
   /* parts put into a repair leave the shelf when they are fitted; the bill made at delivery takes over from there */
   for (const j of IX.S.jobs) if (!j.docId && j.status !== 'cancelled' && inB(j.branch, b)) for (const it of j.parts || []) if (m.has(it.pid)) m.set(it.pid, m.get(it.pid) - num(it.qty));
+  const add = (pid, q) => { if (m.has(pid)) m.set(pid, m.get(pid) + q); };
+  /* rolls of cloth or wire, things made in the shop, and faulty pieces sent to a supplier */
+  for (const r of IX.S.rolls) if (r.add && inB(r.branch, b)) add(r.pid, num(r.length));
+  for (const x of IX.S.builds) if (inB(x.branch, b)) { add(x.pid, num(x.qty)); for (const p of x.parts || []) add(p.pid, -num(p.qty)); }
+  for (const c of IX.S.supclaims) if (inB(c.branch, b)) { const back = c.status === 'back' || c.status === 'replaced'; if (c.from === 'stock') add(c.pid, back ? 0 : -num(c.qty)); else if (back) add(c.pid, num(c.qty)); }
+  /* a dish with a recipe has no shelf of its own: it can be made as often as its ingredients allow */
+  for (const p of IX.S.products) if (p.recipe && p.recipe.length) { let n = Infinity; for (const r of p.recipe) if (num(r.qty) > 0 && m.has(r.pid)) n = Math.min(n, Math.floor(m.get(r.pid) / num(r.qty) + 1e-6)); m.set(p.id, n === Infinity ? 0 : n); }
   return m;
 }
+/* how many base units a bill line really is (2 cartons of 24 = 48), and what leaves the shelf for it */
+IX.sq = it => num(it.qty) * (num(it.per) || 1);
+IX.eachStock = (it, fn) => { const q = IX.sq(it); const rc = it.rc; if (rc && rc.length) { for (const [pid, n] of rc) fn(pid, q * num(n)); } else fn(it.pid, q); };
+IX.stockNeed = items => { const m = new Map(); for (const it of items || []) if (it.pid) { const p = IX.get('products', it.pid); const x = it.rc || !p || !p.recipe || !p.recipe.length ? it : { ...it, rc: p.recipe.map(r => [r.pid, num(r.qty)]) }; IX.eachStock(x, (pid, q) => m.set(pid, (m.get(pid) || 0) + q)); } return m; };
 /* damaged pieces that came back and are not for sale */
 IX.damagedMap = () => IX.memo('damaged', () => { const m = new Map(); const add = (id, q) => m.set(id, (m.get(id) || 0) + num(q));
   for (const d of IX.S.docs) { if (d.void || d.status === 'draft') continue; if (d.type === 'credit') for (const it of d.items || []) if (it.pid && it.damaged) add(it.pid, it.qty); for (const c of d.claims || []) if (c.kind === 'replace' && c.damaged && c.pid) add(c.pid, c.qty); }
+  for (const c of IX.S.supclaims) if (c.from === 'damaged' && c.pid) add(c.pid, -num(c.qty));
   return m; });
 IX.party = (doc) => (DOC_TYPES[doc.type]?.sale ? IX.get('customers', doc.partyId) : IX.get('suppliers', doc.partyId)) || doc.partySnap || { name: 'Walk-In Customer' };
 
