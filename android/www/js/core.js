@@ -70,13 +70,15 @@ function defaultSettings() {
     lowStock: 5, expiryWarnDays: 30, checkDays: 3, allowNegativeStock: true,
     auto: { overdueReminders: true, recurring: true, stock: true, lastPrice: true, printAfterSave: false, markSentOnPrint: true, receiptAutoPaid: true, roundTotal: false },
     printers: { a4: '', thermal: '', silentThermal: true, silentA4: false, defaultKind: '' },
+    features: {}, sendErrors: true, ownerPin: '',
     sound: false, pinHash: '', sample: false, onboarded: false
   };
 }
 IX.defaultSettings = defaultSettings;
 
 IX.S = { settings: defaultSettings(), docs: [], customers: [], suppliers: [], products: [], expenses: [], investors: [] };
-const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses', 'investors'];
+const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses', 'investors', 'jobs', 'cheques', 'loads', 'closings', 'staff', 'hr', 'branches', 'transfers', 'bundles', 'used', 'ratelog'];
+for (const k of KINDS) IX.S[k] = IX.S[k] || [];
 IX.KINDS = KINDS;
 
 /* ---------- persistence ---------- */
@@ -97,7 +99,11 @@ const Store = IX.Store = {
   },
   saveLocal() {
     clearTimeout(this._lt);
-    this._lt = setTimeout(() => { try { localStorage.setItem(LS_KEY, JSON.stringify(IX.S)); } catch (e) { /* storage full or blocked */ } }, 700);
+    this._lt = setTimeout(() => this.writeLocal(), 700);
+  },
+  writeLocal() {
+    clearTimeout(this._lt); this._lt = 0;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(IX.S)); } catch (e) { if (!this._full) { this._full = true; IX.toast && IX.toast(IX.Account && IX.Account.enabled ? 'Could Not Save To Disk, This Browser Is Full. Your Data Is Still Saved In Your INVOXA Account.' : 'Could Not Save To Disk, This Browser Is Full.', 'err'); } }
   },
   key(kind, id) { return `${kind}_${id}`.replace(/[^A-Za-z0-9_\-.~:@+]/g, '_'); },
   col() { return this.db.collection('data/users/' + this.uid); },
@@ -166,6 +172,8 @@ const Store = IX.Store = {
     }
   }
 };
+/* closing the tab or leaving the app right after a bill must not lose it */
+for (const ev of ['pagehide', 'visibilitychange']) addEventListener(ev, () => { if (Store._lt && !window.native && (ev === 'pagehide' || document.hidden)) Store.writeLocal(); }, true);
 function hasLocalData() { return KINDS.some(k => IX.S[k].length); }
 IX.hasLocalData = hasLocalData;
 const _libs = {};
@@ -176,7 +184,7 @@ IX.need = (...names) => Promise.all(names.map(n => _libs[n] || (_libs[n] = new P
   sc.onload = () => res(); sc.onerror = () => { delete _libs[n]; rej(new Error('Could Not Load ' + n)); };
   document.head.appendChild(sc);
 }))));
-IX.resetLocalData = () => { IX.bump(); for (const k of KINDS) IX.S[k] = []; IX.S.settings = defaultSettings(); Store.saveLocal(); };
+IX.resetLocalData = () => { IX.bump(); for (const k of KINDS) IX.S[k] = []; IX.S.settings = defaultSettings(); Store.saveLocal(); IX.Photos && IX.Photos.clear(); };
 function deepMerge(a, b) {
   if (Array.isArray(b)) return b.slice();
   if (b && typeof b === 'object') { const o = { ...a }; for (const k of Object.keys(b)) o[k] = (a && typeof a[k] === 'object' && !Array.isArray(a[k]) && a[k]) ? deepMerge(a[k], b[k]) : b[k]; return o; }
@@ -197,6 +205,7 @@ IX.save = (kind, obj, quiet) => {
   else {
     if (!obj.id) obj.id = uid(kind[0]);
     if (!obj.createdAt) obj.createdAt = Date.now();
+    IX.stampNew && IX.stampNew(kind, obj);
     /* remember the categories an item had when it was sold, so later category changes never rewrite past investor earnings */
     if (kind === 'docs' && DOC_TYPES[obj.type]?.sale) for (const it of obj.items || []) if (it.pid && (!it.pcs || it.pcs.p !== it.pid)) { const p = IX.get('products', it.pid); if (p && IX.pcats) it.pcs = { p: it.pid, c: IX.pcats(p).slice() }; }
     const arr = IX.S[kind]; const i = arr.findIndex(x => x.id === obj.id);
@@ -320,7 +329,7 @@ IX.status = (doc) => {
   if (doc.status === 'draft') return 'draft';
   if (c.total > 0 && c.due <= 0.004) return 'paid';
   if (c.total <= 0) return 'paid';
-  if (doc.due && doc.due < today() && c.due > 0) return 'overdue';
+  if (doc.plan ? IX.lateOf(doc) : doc.due && doc.due < today() && c.due > 0) return 'overdue';
   if (c.paid > 0) return 'partial';
   return 'sent';
 };
@@ -340,15 +349,23 @@ IX.nextNumber = (type, peek = true) => {
 };
 
 /* stock (computed from documents, never drifts) */
-IX.stockMap = () => IX.memo('stock', stockRaw);
-function stockRaw() {
-  const m = new Map(IX.S.products.map(p => [p.id, num(p.opening)]));
+/* with branches on, every page shows the stock of the branch this device works in; '' = all branches together */
+IX.stockMap = () => IX.stockOf(IX.branchOn && IX.branchOn() ? IX.branch() : '');
+IX.stockOf = b => IX.memo('stock' + b, () => stockRaw(b));
+const inB = (x, b) => !b || (x || 'main') === b;
+IX.openingOf = (p, b) => { const o = p.openingB || {}; return !b ? num(p.opening) + Object.values(o).reduce((a, n) => a + num(n), 0) : b === 'main' ? num(p.opening) : num(o[b]); };
+IX.addOpening = (p, n) => { const b = IX.branchOn && IX.branchOn() ? IX.branch() || 'main' : 'main'; if (b === 'main') p.opening = num(p.opening) + n; else p.openingB = { ...(p.openingB || {}), [b]: num((p.openingB || {})[b]) + n }; return p; };
+function stockRaw(b) {
+  const m = new Map(IX.S.products.map(p => [p.id, IX.openingOf(p, b)]));
   for (const d of IX.S.docs) {
-    const t = DOC_TYPES[d.type]; if (!t || !t.stock || d.void || d.status === 'draft') continue;
+    const t = DOC_TYPES[d.type]; if (!t || !t.stock || d.void || d.status === 'draft' || !inB(d.branch, b)) continue;
     for (const it of d.items || []) if (it.pid && m.has(it.pid) && !(it.damaged && d.type === 'credit')) m.set(it.pid, m.get(it.pid) + t.stock * num(it.qty));
     /* warranty replacement: a new piece went out, the faulty one is back for sale only when it is not damaged */
     for (const c of d.claims || []) if (c.kind === 'replace' && c.damaged && m.has(c.pid)) m.set(c.pid, m.get(c.pid) - num(c.qty));
   }
+  if (b) for (const t of IX.S.transfers) for (const it of t.items || []) if (m.has(it.pid)) { if (t.from === b) m.set(it.pid, m.get(it.pid) - num(it.qty)); if (t.to === b) m.set(it.pid, m.get(it.pid) + num(it.qty)); }
+  /* parts put into a repair leave the shelf when they are fitted; the bill made at delivery takes over from there */
+  for (const j of IX.S.jobs) if (!j.docId && j.status !== 'cancelled' && inB(j.branch, b)) for (const it of j.parts || []) if (m.has(it.pid)) m.set(it.pid, m.get(it.pid) - num(it.qty));
   return m;
 }
 /* damaged pieces that came back and are not for sale */

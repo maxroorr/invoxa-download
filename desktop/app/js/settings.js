@@ -1,7 +1,7 @@
 /* INVOXA settings, backup, sample data */
 {
 const IX = window.IX; const { $, $$, esc, num } = IX;
-const TABS = [['company', 'Company & Logo'], ['docs', 'Invoice & Numbering'], ['design', 'Templates & Branding'], ['thermal', 'Thermal Printer'], ['tax', 'Taxes'], ['money', 'Currency & Format'], ['pay', 'Payments & Bank'], ['auto', 'Automation'], ['lists', 'Lists'], ['security', 'Security (PIN)'], ['data', 'Backup & Data'], ['about', 'About']];
+const TABS = [['company', 'Company & Logo'], ['docs', 'Invoice & Numbering'], ['design', 'Templates & Branding'], ['thermal', 'Thermal Printer'], ['tax', 'Taxes'], ['money', 'Currency & Format'], ['pay', 'Payments & Bank'], ['features', 'Features On / Off'], ['auto', 'Automation'], ['lists', 'Lists'], ['security', 'Security (PIN)'], ['data', 'Backup & Data'], ['about', 'About']];
 let tab = 'company';
 IX.SETTINGS_TABS = TABS;
 IX.openSettingsTab = k => { tab = k; if (IX.current() === 'settings') IX.render(); };
@@ -132,6 +132,10 @@ const PANES = {
     bind(el);
     $('#pm', el).oninput = e => { s.payMethods = e.target.value.split(',').map(x => x.trim()).filter(Boolean); clearTimeout(bind.t); bind.t = setTimeout(() => IX.save('settings', s, true), 300); };
   },
+  features(el) {
+    const s = IX.S.settings; el.innerHTML = card('Features On / Off', IX.FEATURES.map(([k, l, h]) => `<label class="perm"><span><b>${esc(l)}</b><small>${esc(h)}</small></span><span class="switch"><input type="checkbox" data-ft="${k}" ${IX.feat(k) ? 'checked' : ''}></span></label>`).join(''), 'Turn Off What Your Shop Does Not Need And It Leaves The Menu. Nothing Is Deleted.');
+    el.onchange = e => { const k = e.target.dataset.ft; if (!k) return; if (k === 'branches' && !e.target.checked && IX.S.branches.length > 1) IX.toast('All Branches Now Count As One Shop.'); s.features = { ...(s.features || {}), [k]: e.target.checked }; IX.save('settings', s, true); IX.bump(); IX.buildNav(); IX.paintLock(); IX.paintBranch(); IX.updateBadges(); $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === 'settings')); IX.flash(); };
+  },
   auto(el) {
     el.innerHTML = card('Automation', `<div style="display:grid;gap:6px">
       ${sw('auto.recurring', 'Create Recurring Invoices Automatically When Due')}
@@ -142,7 +146,8 @@ const PANES = {
       ${sw('thermal.autoPrint', 'Auto-Print Thermal Receipt On Every POS Sale')}
       ${sw('auto.roundTotal', 'Round Totals To The Nearest Whole Number')}
       ${sw('allowNegativeStock', 'Allow Selling Below Zero Stock')}
-      ${sw('sound', 'Sound Effects')}</div>
+      ${sw('sound', 'Sound Effects')}
+      ${sw('sendErrors', 'Tell The INVOXA Team When Something Does Not Work (No Bills, Names Or Amounts Are Sent)')}</div>
       <div class="fg c2" style="margin-top:14px">${inp('lowStock', 'Default Low Stock Level', 'number')}${inp('expiryWarnDays', 'Warn Before Expiry (Days)', 'number')}${inp('checkDays', 'Check Warranty (Days)', 'number', 'min="0"')}</div>`, 'INVOXA Runs These Checks Every Time You Open It — Nothing To Remember.');
     bind(el, p => { if (p === 'sound') IX.paintSound(); });
   },
@@ -156,14 +161,14 @@ const PANES = {
     el.innerHTML = card('App Lock PIN', `<p class="muted" style="margin-top:0">Ask For A 4–6 Digit PIN Every Time INVOXA Opens On This Device. Handy On A Shared Shop Counter.</p>
       <div class="fg c2"><div class="f"><label>${s.pinHash ? 'New PIN' : 'Set PIN'}</label><input class="in" id="p1" type="password" inputmode="numeric" maxlength="6"></div><div class="f"><label>Confirm PIN</label><input class="in" id="p2" type="password" inputmode="numeric" maxlength="6"></div></div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="ps"><svg class="i"><use href="#i-lock"/></svg>Save PIN</button>${s.pinHash ? '<button class="btn danger" id="pr">Remove PIN</button><button class="btn" id="pl">Lock Now</button>' : ''}</div>
-      <p class="dim" style="font-size:13px">The PIN Keeps Casual Users Out; Your Data Itself Is Private To Your Claude Account.</p>`);
-    $('#ps', el).onclick = async () => { const a = $('#p1', el).value, b = $('#p2', el).value; if (!/^\d{4,6}$/.test(a)) { IX.toast('Use 4 To 6 Digits.', 'err'); return; } if (a !== b) { IX.toast('PINs Do Not Match.', 'err'); return; } s.pinHash = await IX.sha(a); IX.save('settings', s, true); IX.toast('PIN Saved'); PANES.security(el); };
-    $('#pr', el)?.addEventListener('click', () => { s.pinHash = ''; IX.save('settings', s, true); IX.toast('PIN Removed'); PANES.security(el); });
-    $('#pl', el)?.addEventListener('click', () => IX.lock());
+      <p class="dim" style="font-size:13px">The PIN Keeps Casual Users Out; Your Data Itself Is Private To Your INVOXA Account. For A PIN Per Person, Open Staff.</p>`);
+    $('#ps', el).onclick = async () => { const a = $('#p1', el).value, b = $('#p2', el).value; if (!/^\d{4,6}$/.test(a)) { IX.toast('Use 4 To 6 Digits.', 'err'); return; } if (a !== b) { IX.toast('PINs Do Not Match.', 'err'); return; } const hh = await IX.sha(a); if (IX.S.staff.some(x => x.pin === hh)) { IX.toast('This PIN Is Used By A Staff Member.', 'err'); return; } s.pinHash = hh; if (IX.S.staff.length) s.ownerPin = hh; IX.paintLock(); IX.save('settings', s, true); IX.toast('PIN Saved'); PANES.security(el); };
+    $('#pr', el)?.addEventListener('click', () => { if (IX.S.staff.some(x => x.pin && x.active !== false) && IX.feat('staff')) { IX.toast('Your Staff Sign In With PINs, So The Owner PIN Must Stay.', 'err'); return; } s.pinHash = ''; s.ownerPin = ''; IX.paintLock(); IX.save('settings', s, true); IX.toast('PIN Removed'); PANES.security(el); });
+    $('#pl', el)?.addEventListener('click', async () => { await IX.lock(); IX.render(); });
   },
   data(el) {
     const n = IX.KINDS.reduce((a, k) => a + IX.S[k].length, 0);
-    el.innerHTML = card('Backup & Restore', `<p class="muted" style="margin-top:0">${IX.Store.cloud ? 'Your Data Syncs Privately To Your Claude Account Automatically And Is Also Kept On This Device.' : 'Your Data Is Saved On This Device. Sign In To Claude To Sync It Privately To Your Account.'} Download A Backup File Any Time.</p>
+    el.innerHTML = card('Backup & Restore', `<p class="muted" style="margin-top:0">${IX.Account && IX.Account.enabled ? 'Your Data Is Saved On This Device And Synced To Your INVOXA Account.' : 'Your Data Is Saved On This Device.'} Download A Backup File Any Time.</p>
       <div class="row"><button class="btn primary" id="bk"><svg class="i"><use href="#i-pdf"/></svg>Download Full Backup</button><label class="btn"><svg class="i"><use href="#i-upload"/></svg>Restore From Backup<input type="file" accept=".json,application/json" hidden id="rs"></label></div>
       <p class="dim" style="font-size:13px">${n} Records · Last Backup: ${IX.S.settings.lastBackup ? esc(new Date(IX.S.settings.lastBackup).toLocaleString()) : 'Never'}</p>`)
       + card('Sample Data', `<p class="muted" style="margin-top:0">Load Realistic Sample Customers, Products And Six Months Of Invoices To Explore Every Screen.</p><div class="row"><button class="btn" id="sd">Load Sample Data</button>${IX.S.settings.sample ? '<button class="btn danger" id="cs">Remove Sample Data</button>' : ''}</div>`)
@@ -171,12 +176,14 @@ const PANES = {
     $('#bk', el).onclick = () => IX.backup();
     $('#rs', el).onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); if (!d.settings || !Array.isArray(d.docs)) throw 0;
       if (!await IX.confirm('Restore This Backup?', `This replaces current data with ${d.docs.length} documents from the backup file.`, 'Restore')) return;
-      for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id));
+      for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id), { all: true });
       IX.save('settings', IX.deepMerge(IX.defaultSettings(), d.settings), true); for (const k of IX.KINDS) if ((d[k] || []).length) IX.saveMany(k, d[k]);
+      for (const [id, data] of Object.entries(d.photos || {})) if (/^data:image\//.test(data)) await IX.Photos.put(id, data, true);
+      IX.Photos.push();
       IX.Store.emit('all'); IX.toast('Backup Restored'); IX.paintMe(); IX.render(); } catch (x) { IX.toast('That File Is Not An INVOXA Backup.', 'err'); } };
     $('#sd', el).onclick = () => { IX.loadSample(); IX.toast('Sample Data Loaded'); IX.go('dashboard'); };
     $('#cs', el)?.addEventListener('click', async () => { if (await IX.confirm('Remove Sample Data?', 'Only records created as samples will be deleted.', 'Remove')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].filter(x => x.sample).map(x => x.id)); IX.saveSettings({ sample: false }); IX.toast('Sample Data Removed'); IX.render(); } });
-    $('#wipe', el).onclick = async () => { if (await IX.confirm('Erase All Business Data?', 'Every document, contact, product and expense will be deleted permanently. Download a backup first if unsure.', 'Erase Everything')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id)); IX.saveSettings({ sample: false }); IX.toast('All Data Erased'); IX.render(); } };
+    $('#wipe', el).onclick = async () => { if (await IX.confirm('Erase All Business Data?', 'Every document, contact, product and expense will be deleted permanently. Download a backup first if unsure.', 'Erase Everything')) { for (const k of IX.KINDS) IX.removeMany(k, IX.S[k].map(x => x.id), { all: true }); IX.saveSettings({ sample: false }); IX.toast('All Data Erased'); IX.render(); } };
   },
   about(el) {
     el.innerHTML = `<div id="updCard"></div>
@@ -190,7 +197,7 @@ const PANES = {
 };
 
 IX.SETTINGS_PANES = PANES;
-IX.backup = async () => { const s = IX.S.settings; const ok = await IX.saveFile(`INVOXA-Backup-${IX.today()}.json`, JSON.stringify({ app: 'INVOXA', v: 1, at: new Date().toISOString(), ...IX.S }, null, 1), 'application/json'); if (ok) { s.lastBackup = Date.now(); IX.save('settings', s, true); } };
+IX.backup = async () => { const s = IX.S.settings; const ok = await IX.saveFile(`INVOXA-Backup-${IX.today()}.json`, JSON.stringify({ app: 'INVOXA', v: 1, at: new Date().toISOString(), ...IX.S, photos: await IX.Photos.all() }, null, 1), 'application/json'); if (ok) { s.lastBackup = Date.now(); IX.save('settings', s, true); } };
 
 /* sample doc for previews */
 function sampleDoc(type = 'invoice') {

@@ -157,13 +157,13 @@ IX.route = (name, render) => IX.routes[name] = render;
 IX.go = (name) => { if (location.hash !== '#' + name) location.hash = name; else IX.render(); };
 IX.current = () => (location.hash || '#dashboard').slice(1).split('-')[0] || 'dashboard';
 IX.render = () => {
-  const name = IX.current(); const fn = IX.routes[name] || IX.routes.dashboard;
+  let name = IX.current(); if (!IX.canGo(name)) { name = IX.homePage(); history.replaceState(null, '', '#' + name); } const fn = IX.routes[name] || IX.routes.dashboard;
   IX.disposeCharts(); IX.fx3d && IX.fx3d.stop();
   try { IX.paintMe && IX.paintMe(); } catch (e) {}
   const old = $('#view'); const v = old.cloneNode(false); v.classList.remove('view-in'); old.replaceWith(v); /* fresh element: drops every listener the previous page added */
   v.innerHTML = ''; IX.onData = null; fn(v); v.classList.add('view-in');
-  IX.countUp(v); IX.tilt(v);
-  $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === (name === 'investor' ? 'investors' : name)));
+  IX.countUp(v); IX.tilt(v); IX.helpButton && IX.helpButton(name);
+  $$('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === ({ investor: 'investors', rates: 'products', variants: 'products' }[name] || name)));
   $$('#tabbar [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === name || (a.dataset.tab === 'invoices' && /^(quotes|recurring|payments)$/.test(name)) || (a.dataset.tab === 'more' && !/^(dashboard|invoices|quotes|recurring|payments|pos)$/.test(name))));
   IX.closeSide && IX.closeSide(); window.scrollTo(0, 0);
   IX.updateBadges();
@@ -171,21 +171,24 @@ IX.render = () => {
 
 const NAV = [
   ['', [['dashboard', 'Dashboard', 'home']]],
-  ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['returns', 'Return Or Warranty', 'return'], ['payments', 'Payments', 'cash'], ...(window.native && window.native.waOpen ? [['whatsapp', 'WhatsApp', 'whatsapp']] : [])]],
+  ['Sales', [['invoices', 'Invoices', 'doc'], ['quotes', 'Quotations', 'receipt'], ['pos', 'Quick POS', 'scan'], ['recurring', 'Recurring', 'repeat'], ['returns', 'Return Or Warranty', 'return'], ['installments', 'Installments', 'clock'], ['repairs', 'Repair Jobs', 'tool'], ['imei', 'IMEI Search', 'phone'], ['payments', 'Payments', 'cash'], ...(window.native && window.native.waOpen ? [['whatsapp', 'WhatsApp', 'whatsapp']] : [])]],
   ['Contacts', [['customers', 'Customers', 'users'], ['suppliers', 'Suppliers', 'truck']]],
-  ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['investors', 'Investors', 'users'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
+  ['Cash', [['closing', 'Day Closing', 'check'], ['loads', 'Load And Wallets', 'phone'], ['cheques', 'Cheques', 'receipt']]],
+  ['Stock & Spend', [['products', 'Products & Stock', 'box'], ['categories', 'Categories', 'tag'], ['used', 'Buy Used Phones', 'phone'], ['bundles', 'Bundles', 'star'], ['branches', 'Branches', 'home'], ['catalogue', 'Online Catalogue', 'grid'], ['investors', 'Investors', 'users'], ['purchases', 'Purchases', 'cart'], ['expenses', 'Expenses', 'wallet']]],
+  ['Staff', [['staff', 'Staff', 'lock'], ['salaries', 'Salaries', 'cash'], ['commission', 'Commission', 'chart']]],
   ['Insights', [['reports', 'Reports', 'chart'], ['settings', 'Settings', 'gear']]],
   ...(window.INVOXA_BUILD ? [['Account', [['account', 'Plan & Account', 'star'], ['support', 'Help & Support', 'mail']]]] : [])
 ];
 IX.buildNav = () => {
-  $('#nav').innerHTML = NAV.map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
+  $('#nav').innerHTML = NAV.map(([h, items]) => [h, items.filter(([r]) => IX.canGo(r))]).filter(g => g[1].length).map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : '') + items.map(([r, l, ic]) =>
     `<a class="nav-a" ${r === 'whatsapp' ? 'href="#" data-wanav' : `href="#${r}"`} data-r="${r}"><svg class="i"><use href="#i-${ic}"/></svg><span>${l}</span><span class="cnt" data-cnt="${r}" hidden></span></a>`).join('')).join('');
   const A = IX.Account; if (A && A.me && A.me.user && A.me.user.role === 'admin' && A.addAdminNav) A.addAdminNav();
 };
 IX.alerts = () => IX.memo('alerts' + IX.today(), alertsRaw);
 function alertsRaw() {
   const out = []; const t = IX.today(); const s = IX.S.settings;
-  for (const d of IX.S.docs) { if (!IX.DOC_TYPES[d.type]?.sale) continue; if (IX.status(d) === 'overdue') out.push({ kind: 'overdue', doc: d, days: IX.daysBetween(d.due, t) }); }
+  for (const d of IX.S.docs) { if (!IX.DOC_TYPES[d.type]?.sale) continue; if (IX.status(d) === 'overdue') { const l = d.plan && IX.lateOf(d); out.push({ kind: 'overdue', doc: d, late: l || null, days: IX.daysBetween(l ? l.date : d.due, t) }); } }
+  if (IX.feat('cheques') && IX.can('pay')) for (const c of IX.S.cheques) if (c.status === 'waiting' && c.date <= IX.addDays(t, 1)) out.push({ kind: 'cheque', c, days: IX.daysBetween(t, c.date) });
   const sm = IX.stockMap();
   for (const p of IX.S.products) { if (p.service) continue; const q = sm.get(p.id) || 0; const lvl = p.low ?? s.lowStock; if (q <= lvl) out.push({ kind: 'stock', p, q });
     if (p.expiry && IX.daysBetween(t, p.expiry) <= s.expiryWarnDays) out.push({ kind: 'expiry', p, days: IX.daysBetween(t, p.expiry) }); }
@@ -198,6 +201,8 @@ IX.updateBadges = () => {
   const low = al.filter(a => a.kind === 'stock').length;
   const set = (r, n, hot) => { const el = document.querySelector(`[data-cnt="${r}"]`); if (!el) return; el.hidden = !n; el.textContent = n; el.classList.toggle('hot', !!hot); };
   set('invoices', od, true); set('products', low, true);
+  set('installments', IX.S.docs.filter(d => d.plan && !d.void && d.status !== 'draft' && IX.planRows(d).some(r => r.state === 'late' || r.state === 'today')).length, true);
+  set('repairs', IX.S.jobs.filter(j => ['received', 'repairing', 'ready'].includes(j.status)).length); set('cheques', al.filter(a => a.kind === 'cheque').length, true);
   set('quotes', IX.S.docs.filter(d => d.type === 'quote' && IX.status(d) === 'open').length);
 };
 
@@ -208,9 +213,11 @@ IX.palette = () => {
     ['New Proforma Invoice', '', () => IX.newDoc('proforma')], ['New Credit Note', '', () => IX.newDoc('credit')], ['New Delivery Note', '', () => IX.newDoc('delivery')],
     ['New Purchase Order', '', () => IX.newDoc('po')], ['New Purchase Bill', '', () => IX.newDoc('bill')], ['New Customer', 'Alt+C', () => IX.editParty('customers')],
     ['New Product', 'Alt+P', () => IX.editProduct()], ['Bulk Add Products', 'Alt+B', () => IX.bulkAddProducts && IX.bulkAddProducts()], ['Return Or Warranty', '', () => IX.go('returns')], ['New Investor', '', () => IX.editInvestor && IX.editInvestor()], ['New Expense', 'Alt+E', () => IX.editExpense()], ['Open Quick POS', '', () => IX.go('pos')],
-    ...['dashboard', 'invoices', 'quotes', 'recurring', 'payments', 'customers', 'suppliers', 'products', 'categories', 'investors', 'purchases', 'expenses', 'reports', 'settings'].map(r => ['Go To ' + r[0].toUpperCase() + r.slice(1), '', () => IX.go(r)]),
-    ['Backup Data (JSON)', '', () => IX.backup()], ['Thermal Printer Settings', '', () => { location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 50); }]
-  ];
+    ...NAV.flatMap(g => g[1]).filter(x => x[0] !== 'whatsapp').map(([r, l]) => ['Go To ' + l, '', () => IX.go(r), r]),
+    ['New Repair Job', '', () => IX.go('repairs-new'), 'repairs'], ['Sell On Installments', '', () => IX.go('installments-new'), 'installments'], ['Buy A Used Phone', '', () => IX.go('used-new'), 'used'], ['Change Many Rates', '', () => IX.go('rates'), 'rates'], ['Color And Storage', '', () => IX.go('variants'), 'variants'],
+    ['Backup Data (JSON)', '', () => IX.backup(), 'settings'], ['Thermal Printer Settings', '', () => { location.hash = 'settings'; setTimeout(() => IX.openSettingsTab && IX.openSettingsTab('thermal'), 50); }, 'settings']
+  ].filter(c => (!c[3] || IX.canGo(c[3])) && (!IX.me || IX.can('stock') || c[0] !== 'New Product'));
+  const palNeed = { 'New Purchase Order': 'purchases', 'New Purchase Bill': 'purchases', 'New Investor': 'investors', 'New Expense': 'expenses', 'Bulk Add Products': 'rates', 'New Product': 'rates' }; for (let i = cmds.length; i--;) if (palNeed[cmds[i][0]] && !IX.canGo(palNeed[cmds[i][0]])) cmds.splice(i, 1);
   const m = IX.modal({ body: `<input class="in" id="palIn" placeholder="Type A Command, Invoice No., Customer Or Product…" autocomplete="off"><div class="pal-list" id="palList"></div>`, cls: 'pal' });
   m.querySelector('.modal-b').style.padding = 0;
   const inp = m.querySelector('#palIn'), list = m.querySelector('#palList'); let idx = 0, flat = [];
@@ -237,9 +244,10 @@ IX.empty = (title, text, btn) => `<div class="empty">${IX.emptyArt()}<h3>${esc(t
 IX.pill = s => `<span class="pill ${s}">${esc(IX.statusLabel(s))}</span>`;
 
 /* ---------- Tick-to-select + bulk actions for any list (tables and product cards) ---------- */
-IX.removeMany = (kind, ids) => {
-  const set = new Set(ids); const gone = IX.S[kind].filter(x => set.has(x.id)); if (!gone.length) return [];
-  if (kind === 'docs') gone.forEach(IX.undoReturn);
+IX.removeMany = (kind, ids, opt) => {
+  const all = opt && opt.all; const set = new Set(ids); let gone = IX.S[kind].filter(x => set.has(x.id));
+  if (kind === 'docs' && !all) { const n = gone.length; gone = gone.filter(d => !d.usedBuy && !(d.tradeIn && d.tradeIn.usedId)); if (gone.length < n) IX.toast('Bills With A Used Phone Must Be Deleted One By One.', 'err'); gone.forEach(IX.undoReturn); gone.forEach(IX.undoJob); }
+  if (!gone.length) return []; for (const d of [...set]) if (!gone.some(x => x.id === d)) set.delete(d);
   IX.S[kind] = IX.S[kind].filter(x => !set.has(x.id)); IX.bump(kind === 'products');
   for (const o of gone) IX.Store.queue(kind, o, true); IX.Store.saveLocal(); IX.Store.emit(kind); return gone;
 };
@@ -257,6 +265,7 @@ IX.selectable = (v, cfg) => {
         if (k === 'clear') { sel.clear(); return paint(); }
         if (k === 'all') { allIds().forEach(i => sel.add(i)); return paint(); }
         if (k === 'del') {
+          if (!(await IX.ownerOK('delete'))) return;
           if (!(await IX.confirm(`Delete ${label(list.length)}?`, 'They Will Be Removed From This Device And Your Cloud Backup. You Can Undo Right After.', 'Delete'))) return;
           const gone = IX.removeMany(cfg.kind, list); sel.clear(); paint(); undoToast(gone); return; }
         const ex = (cfg.extra || []).find(x => x.k === k); if (ex) { await ex.fn(list); sel.clear(); paint(); } }; }
@@ -266,7 +275,7 @@ IX.selectable = (v, cfg) => {
     const box = $('#toasts'); box.innerHTML = ''; const el = document.createElement('div'); el.className = 'toast';
     el.innerHTML = `<span class="ti"><svg class="i"><use href="#i-trash"/></svg></span><div>${esc(label(gone.length))} Deleted</div><button class="btn sm" style="margin-left:8px;min-height:28px;background:transparent;color:#5fe3a8;border-color:rgba(255,255,255,.25);box-shadow:none">Undo</button>`;
     box.appendChild(el); clearTimeout(IX._tt);
-    el.querySelector('button').onclick = () => { for (const o of gone) { delete o.deleted; IX.save(cfg.kind, o, true); } IX.Store.emit(cfg.kind); el.remove(); IX.toast('Restored'); };
+    el.querySelector('button').onclick = () => { for (const o of gone) { delete o.deleted; IX.save(cfg.kind, o, true); if (cfg.kind === 'docs') IX.relinkJob(o); } IX.Store.emit(cfg.kind); el.remove(); IX.toast('Restored'); };
     IX._tt = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 220); }, 7000);
   };
   const inject = () => {

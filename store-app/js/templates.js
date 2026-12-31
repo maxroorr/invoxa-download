@@ -98,6 +98,7 @@ const css = `
 .t-corporate .boxes>div{border:1px solid #e3e7ea;border-radius:10px;padding:12px 14px}
 /* packing slip & statement */
 .paper .chk{width:16px;height:16px;border:1.5px solid #8a939d;border-radius:4px;display:inline-block}
+.plan-b{margin-top:18px;break-inside:avoid}.paper table.it.plan{margin-top:6px}.paper table.it.plan td,.paper table.it.plan th{padding-top:5px;padding-bottom:5px}
 /* thermal */
 .thermal{background:#fff;color:#000;font-family:'Courier New',Consolas,monospace;box-shadow:0 20px 50px -20px rgba(0,0,0,.35);line-height:1.35}
 .thermal *{box-sizing:border-box}
@@ -146,7 +147,7 @@ function itemsTable(doc, c) {
   const hasDisc = sh.discountCol && (doc.items || []).some(i => IX.num(i.disc)); const hasTax = sh.taxCol && (doc.items || []).some(i => IX.taxRate(i.tax));
   const cols = [['#', ''], ['Description', ''], sh.qtyCol ? ['Qty', 'r'] : null, sh.unitCol ? ['Unit', ''] : null, ['Price', 'r'], hasDisc ? ['Disc', 'r'] : null, hasTax ? [s.taxLabel || 'Tax', 'r'] : null, ['Amount', 'r']].filter(Boolean);
   const rows = (doc.items || []).map((it, i) => {
-    const l = c.lines[i]; const cells = [`<td>${i + 1}</td>`, `<td><b>${esc(it.name)}</b>${sh.sku && it.sku ? ` <span class="sm">(${esc(it.sku)})</span>` : ''}${it.desc ? `<div class="idesc">${esc(it.desc)}</div>` : ''}</td>`];
+    const l = c.lines[i]; const cells = [`<td>${i + 1}</td>`, `<td><b>${esc(it.name)}</b>${sh.sku && it.sku ? ` <span class="sm">(${esc(it.sku)})</span>` : ''}${it.desc ? `<div class="idesc">${esc(it.desc)}</div>` : ''}${IX.lineExtra(doc, it).map(x => `<div class="idesc">${esc(x)}</div>`).join('')}</td>`];
     if (sh.qtyCol) cells.push(`<td class="r">${IX.fmtN(it.qty, Number.isInteger(+it.qty) ? 0 : 2)}</td>`);
     if (sh.unitCol) cells.push(`<td>${esc(it.unit || '')}</td>`);
     cells.push(`<td class="r">${esc(fm(it.price, doc))}</td>`);
@@ -184,7 +185,7 @@ function extras(doc, c) {
   const s = IX.S.settings; const sh = { ...s.show, ...(doc.show || {}) }; const t = IX.DOC_TYPES[doc.type]; const b = s.bank;
   const words = sh.words ? `<div class="words"><b>Amount In Words:</b> ${esc(IX.words(c.total))}</div>` : '';
   const bank = sh.bank && t.pay && (b.account || b.iban) ? `<div class="bank"><div class="lbl">Bank Details</div>${b.name ? esc(b.name) + '<br>' : ''}${b.title ? 'Title: ' + esc(b.title) + '<br>' : ''}${b.account ? 'A/C: ' + esc(b.account) + '<br>' : ''}${b.iban ? 'IBAN: ' + esc(b.iban) + '<br>' : ''}${b.swift ? 'SWIFT: ' + esc(b.swift) : ''}${b.note ? '<br>' + esc(b.note) : ''}</div>` : '';
-  const notes = `<div class="notes">${doc.notes ? `<div><div class="lbl">Notes</div>${esc(doc.notes)}</div>` : '<div></div>'}${doc.terms ? `<div><div class="lbl">Terms & Conditions</div>${esc(doc.terms)}</div>` : '<div></div>'}</div>`;
+  const notes = `${doc.plan && t.pay ? IX.planHTML(doc) : ''}<div class="notes">${doc.notes ? `<div><div class="lbl">Notes</div>${esc(doc.notes)}</div>` : '<div></div>'}${doc.terms ? `<div><div class="lbl">Terms & Conditions</div>${esc(doc.terms)}</div>` : '<div></div>'}</div>`;
   const sig = sh.signature ? `<div class="sig">${s.company.signature ? `<img src="${s.company.signature}" alt="Signature">` : '<div style="height:40px"></div>'}<div class="line">Authorized Signature</div></div>` : '';
   const qr = sh.qr ? qrImg(doc, c) : '';
   const msgTop = s.docs[doc.type]?.top ? `<div class="sm" style="margin-top:14px;white-space:pre-line">${esc(s.docs[doc.type].top)}</div>` : '';
@@ -234,7 +235,7 @@ IX.paperHTML = (doc, opt = {}) => {
 /* -------- packing slip -------- */
 IX.packingHTML = (doc) => {
   IX.injectPaperCSS(); const s = IX.S.settings; const [W, H] = IX.PAPERS[s.paper] || IX.PAPERS.A4; const acc = doc.accent || s.accent;
-  const rows = (doc.items || []).map((it, i) => `<tr><td>${i + 1}</td><td><b>${esc(it.name)}</b>${it.sku ? ` <span class="sm">${esc(it.sku)}</span>` : ''}${it.desc ? `<div class="idesc">${esc(it.desc)}</div>` : ''}</td><td class="r">${IX.fmtN(it.qty, 0)}</td><td>${esc(it.unit || '')}</td><td class="r"><span class="chk"></span></td></tr>`).join('');
+  const rows = (doc.items || []).map((it, i) => `<tr><td>${i + 1}</td><td><b>${esc(it.name)}</b>${it.sku ? ` <span class="sm">${esc(it.sku)}</span>` : ''}${it.desc ? `<div class="idesc">${esc(it.desc)}</div>` : ''}${IX.lineExtra(doc, it).slice(0, 1).map(x => `<div class="idesc">${esc(x)}</div>`).join('')}</td><td class="r">${IX.fmtN(it.qty, 0)}</td><td>${esc(it.unit || '')}</td><td class="r"><span class="chk"></span></td></tr>`).join('');
   const qty = (doc.items || []).reduce((a, i) => a + IX.num(i.qty), 0);
   return `<div class="paper t-aurora" style="width:${W}px;min-height:${H}px;${IX.accentVars(acc)}"><div class="band"><div class="flex"><div>${coBlock(s)}</div><div style="text-align:right"><div class="doc-t">PACKING SLIP</div><div class="meta"><span>Order</span><b>${esc(doc.number)}</b><span>Date</span><b>${esc(IX.fmtD(doc.date))}</b></div></div></div></div>
   <div class="pad"><div class="flex">${partyBlock(doc, 'Deliver To')}</div><table class="it"><thead><tr><th>#</th><th>Item</th><th class="r">Qty</th><th>Unit</th><th class="r">Packed</th></tr></thead><tbody>${rows}</tbody></table>
@@ -271,7 +272,7 @@ IX.thermalHTML = (doc) => {
   const wpx = Math.round(wmm * MM);
   const p = IX.party(doc);
   const items = (doc.items || []).map((it, i) => { const l = c.lines[i];
-    return `<tr><td colspan="2"><b>${esc(it.name)}</b></td></tr><tr><td>${IX.fmtN(it.qty, Number.isInteger(+it.qty) ? 0 : 2)} ${esc(it.unit || '')} × ${esc(IX.fmtN(it.price))}${IX.num(it.disc) ? ` (-${it.discType === 'flat' ? IX.fmtN(it.disc) : it.disc + '%'})` : ''}</td><td class="r">${esc(IX.fmtN(l.total))}</td></tr>`; }).join('');
+    return `<tr><td colspan="2"><b>${esc(it.name)}</b></td></tr><tr><td>${IX.fmtN(it.qty, Number.isInteger(+it.qty) ? 0 : 2)} ${esc(it.unit || '')} × ${esc(IX.fmtN(it.price))}${IX.num(it.disc) ? ` (-${it.discType === 'flat' ? IX.fmtN(it.disc) : it.disc + '%'})` : ''}</td><td class="r">${esc(IX.fmtN(l.total))}</td></tr>${IX.lineExtra(doc, it).map(x => `<tr><td colspan="2" style="font-size:.9em;word-break:break-word">${esc(x)}</td></tr>`).join('')}`; }).join('');
   const r = (a, b, cls = '') => `<div class="row ${cls}"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
   let tot = r('Subtotal', IX.fmtN(c.gross));
   if (c.discount) tot += r('Discount', '-' + IX.fmtN(c.discount));
@@ -294,7 +295,7 @@ IX.thermalHTML = (doc) => {
     <hr><table>${items}</table><hr>${tot}<hr class="s">
     <div class="row lg"><span>TOTAL</span><span>${esc(IX.money(c.total))}</span></div><hr class="s">
     ${t.pay && c.paid && IX.showPayList(doc, c) ? '<div class="b">Payments Received</div>' + IX.payList(doc).map(p => r(IX.fmtD(p.date, 'DD/MM/YYYY') + (p.method ? ' ' + p.method : ''), '-' + IX.fmtN(p.amount))).join('') + '<hr>' + r('Total Paid', IX.fmtN(c.paid)) + r('Balance Due', IX.fmtN(c.due), 'b') : t.pay && c.paid ? r('Paid' + (lastPay?.method ? ' (' + lastPay.method + ')' : ''), IX.fmtN(c.paid)) + (doc.tendered ? r('Tendered', IX.fmtN(doc.tendered)) + r('Change', IX.fmtN(Math.max(0, IX.num(doc.tendered) - c.total))) : '') + (c.due > .004 ? r('Balance', IX.fmtN(c.due), 'b') : '') : ''}
-    ${s.show.words ? `<div style="margin-top:4px;font-size:.88em">${esc(IX.words(c.total))}</div>` : ''}
+    ${doc.plan && t.pay ? IX.planHTML(doc, true) : ''}${s.show.words ? `<div style="margin-top:4px;font-size:.88em">${esc(IX.words(c.total))}</div>` : ''}
     ${doc.notes ? `<hr><div style="white-space:pre-line">${esc(doc.notes)}</div>` : ''}
     ${bc ? `<div style="margin-top:6px">${bc}</div>` : ''}
     <hr><div class="c" style="white-space:pre-line">${esc(th.footer || '')}</div>

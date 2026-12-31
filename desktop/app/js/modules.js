@@ -51,7 +51,7 @@ IX.editParty = (kind, id, preset = {}, after) => {
     <div class="f span2"><label>Private Notes</label><textarea class="in" data-k="notes" rows="2">${esc(c.notes || '')}</textarea></div></div>`,
     foot: `${id ? '<button class="btn danger" data-del>Delete</button><span class="grow"></span>' : ''}<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok><svg class="i"><use href="#i-check"/></svg>Save</button>` });
   m.querySelector('[data-c]').onclick = () => m.close();
-  m.querySelector('[data-del]')?.addEventListener('click', async () => { if (IX.S.docs.some(d => d.partyId === id)) { IX.toast('This Contact Has Documents — It Cannot Be Deleted.', 'err'); return; } if (await IX.confirm('Delete Contact?', `${c.name} will be removed.`, 'Delete')) { IX.remove(kind, id); m.close(); } });
+  m.querySelector('[data-del]')?.addEventListener('click', async () => { if (!await IX.ownerOK('delete')) return; if (IX.S.docs.some(d => d.partyId === id)) { IX.toast('This Contact Has Documents — It Cannot Be Deleted.', 'err'); return; } if (await IX.confirm('Delete Contact?', `${c.name} will be removed.`, 'Delete')) { IX.remove(kind, id); m.close(); } });
   m.querySelector('[data-ok]').onclick = () => { $$('[data-k]', m).forEach(el => c[el.dataset.k] = el.value.trim());
     if (!c.name) { IX.toast('Name Is Required.', 'err'); return; }
     if (isC && c.group) { const st = IX.S.settings; st.customerGroups = st.customerGroups || []; if (!st.customerGroups.includes(c.group)) { st.customerGroups.push(c.group); IX.save('settings', st, true); } }
@@ -213,7 +213,7 @@ IX.route('products', v => {
   const s = IX.S.settings; let q = '', view = s.prodView || 'grid', cat = 'All', flt = 'all', cq = '', limit = 72, cur = [];
   if (s.pendingCat) { cat = s.pendingCat; delete s.pendingCat; }
   v.innerHTML = `<div class="page-h"><div><h1>Products & Stock</h1><p>Live Stock From Every Sale And Purchase — Low-Stock And Expiry Alerts Built In.</p></div>
-    <div class="row"><label class="btn"><svg class="i"><use href="#i-upload"/></svg>Import CSV<input type="file" accept=".csv,text/csv" hidden id="imp"></label><button class="btn" id="exp">Export CSV</button><button class="btn" id="adj">Stock Adjustment</button><button class="btn" id="bulk"><svg class="i"><use href="#i-plus"/></svg>Bulk Add</button><button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New Product</button></div></div>
+    <div class="row own"><label class="btn"><svg class="i"><use href="#i-upload"/></svg>Import CSV<input type="file" accept=".csv,text/csv" hidden id="imp"></label><button class="btn" id="exp">Export CSV</button>${IX.feat('rates') ? '<a class="btn" href="#rates">Change Many Rates</a>' : ''}${IX.feat('variants') ? '<a class="btn" href="#variants">Color And Storage</a>' : ''}<button class="btn" id="adj">Stock Adjustment</button><button class="btn" id="bulk"><svg class="i"><use href="#i-plus"/></svg>Bulk Add</button><button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New Product</button></div></div>
     <div class="grid g4" id="pk" style="margin-bottom:14px"></div>
     <div class="row" style="margin-bottom:14px"><div class="seg" id="pf"><button data-f="all" class="on">All</button><button data-f="low">Low Stock</button><button data-f="out">Out Of Stock</button><button data-f="service">Services</button><button data-f="exp">Expiring</button></div>
       <div class="grow"></div><div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Name, SKU, Barcode, Category…"></div>
@@ -223,15 +223,15 @@ IX.route('products', v => {
   let kpiVer = -1;
   const drawKpi = () => { if (kpiVer === IX.ver) return; kpiVer = IX.ver; const sm = IX.stockMap(); let val = 0, rv = 0, low = 0;
     for (const p of IX.S.products) { if (p.service) continue; const st = sm.get(p.id) || 0; if (st > 0) { val += st * num(p.cost); rv += st * num(p.price); } if (st <= (p.low ?? s.lowStock)) low++; }
-    $('#pk', v).innerHTML = [['Products', IX.S.products.length, 'box', 'int'], ['Stock Value (Cost)', val, 'wallet', 'money'], ['Retail Value', rv, 'cash', 'money'], ['Low / Out Of Stock', low, 'bell', 'int']].map(([l, n, ic, f], i) => `<div class="card kpi ${i === 3 && n ? 'coral' : ''}"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-${ic}"/></svg></span>${l}</div><div class="val" data-count="${n}" data-fmt="${f}"></div></div>`).join('');
+    $('#pk', v).innerHTML = [['Products', IX.S.products.length, 'box', 'int'], ['Stock Value (Cost)', val, 'wallet', 'money'], ['Retail Value', rv, 'cash', 'money'], ['Low / Out Of Stock', low, 'bell', 'int']].map(([l, n, ic, f], i) => `<div class="card kpi ${i === 3 && n ? 'coral' : ''} ${i === 1 ? 'x-profit' : ''}"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-${ic}"/></svg></span>${l}</div><div class="val" data-count="${n}" data-fmt="${f}"></div></div>`).join('');
     IX.countUp($('#pk', v)); };
   const drawChips = () => { const cnt = IX.catCounts('products'); const k = cq.toLowerCase();
     const all = IX.catList('products').filter(c => (cnt[c] || c === cat) && (!k || c.toLowerCase().includes(k))).sort((a, b) => (cnt[b] || 0) - (cnt[a] || 0) || a.localeCompare(b));
     $('#pc', v).innerHTML = `<button class="chip ${cat === 'All' ? 'on' : ''}" data-cat="All">All <em>${IX.S.products.length}</em></button>` + all.map(c => `<button class="chip ${cat === c ? 'on' : ''}" data-cat="${esc(c)}"><span class="cdot" style="background:${IX.catColor(c)}"></span>${esc(c)} <em>${cnt[c] || 0}</em></button>`).join('') + (k && !all.length ? '<span class="dim" style="padding:6px 4px;font-size:13px">No Category Matches</span>' : ''); };
   const filtered = () => { const sm = IX.stockMap(); const t = IX.today(); const warn = s.expiryWarnDays; const kw = q.split(/\s+/).filter(Boolean);
     return IX.S.products.filter(p => {
-      if (cat !== 'All' && !IX.pcats(p).includes(cat)) return false; const st = sm.get(p.id) || 0;
-      if (flt === 'low' && (p.service || st > (p.low ?? s.lowStock))) return false; if (flt === 'out' && (p.service || st > 0)) return false; if (flt === 'service' && !p.service) return false;
+      if (cat !== 'All' && !IX.pcats(p).includes(cat)) return false; const st = sm.get(p.id) || 0; if (p.used && st <= 0 && flt !== 'out') return false;
+      if (flt === 'low' && (p.service || st > (p.low ?? s.lowStock))) return false; if (flt === 'out' && (p.service || p.used || st > 0)) return false; if (flt === 'service' && !p.service) return false;
       if (flt === 'exp' && !(p.expiry && IX.daysBetween(t, p.expiry) <= warn)) return false;
       if (!kw.length) return true; const hay = (p.name + ' ' + (p.sku || '') + ' ' + (p.barcode || '') + ' ' + IX.pcats(p).join(' ')).toLowerCase(); return kw.every(w => hay.includes(w));
     }).sort((a, b) => a.name.localeCompare(b.name)); };
@@ -241,10 +241,10 @@ IX.route('products', v => {
     const list = cur.slice(0, limit);
     if (view === 'grid') host.innerHTML = `<div class="pgrid">${list.map(p => { const st = sm.get(p.id) || 0; const lv = p.low ?? s.lowStock; const lowp = !p.service && st <= lv; const c0 = IX.pcats(p)[0];
       return `<div class="card pcard" data-id="${p.id}"><div class="ph">${p.img ? `<img src="${p.img}" alt="" loading="lazy">` : `<span class="ini" style="--pc:${IX.catColor(c0)}">${esc(p.name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '#')}</span>`}<span class="ptags">${prodTags(p, 2)}</span><span class="stock pill ${p.service ? 'sent' : lowp ? 'overdue' : 'paid'}">${p.service ? 'Service' : esc(IX.fmtN(st, 0) + ' ' + (p.unit || ''))}</span></div>
-      <div class="pb"><b>${esc(p.name)}</b><div class="dim" style="font-size:12px">${esc(p.sku || (p.unit || 'Pcs'))}</div><div class="row" style="justify-content:space-between;margin-top:auto;padding-top:6px"><span class="money" style="font-weight:700;color:var(--g2)">${esc(IX.money(p.price))}</span><span class="dim money" style="font-size:12px">Cost ${esc(IX.money(p.cost || 0))}</span></div>
+      <div class="pb"><b>${esc(p.name)}</b><div class="dim" style="font-size:12px">${esc(p.sku || (p.unit || 'Pcs'))}</div><div class="row" style="justify-content:space-between;margin-top:auto;padding-top:6px"><span class="money" style="font-weight:700;color:var(--g2)">${esc(IX.money(p.price))}</span><span class="dim money x-profit" style="font-size:12px">Cost ${esc(IX.money(p.cost || 0))}</span></div>
       ${p.service ? '' : `<div class="meter"><i class="${lowp ? 'low' : ''}" style="width:${Math.min(100, Math.max(4, st / Math.max(1, lv * 4) * 100))}%"></i></div>`}</div></div>`; }).join('')}</div>`;
-    else host.innerHTML = `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Product</th><th>SKU</th><th>Categories</th><th class="r">Stock</th><th class="r">Cost</th><th class="r">Price</th><th class="r">Margin</th><th>Expiry</th></tr></thead><tbody>${list.map(p => { const st = sm.get(p.id) || 0; const mg = num(p.price) ? (num(p.price) - num(p.cost)) / num(p.price) * 100 : 0;
-      return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(p.sku || '')}</td><td>${prodTags(p, 3)}</td><td class="r" style="color:${!p.service && st <= (p.low ?? s.lowStock) ? 'var(--coral)' : 'inherit'}">${p.service ? '—' : esc(IX.fmtN(st, 0))}</td><td class="r money">${esc(IX.money(p.cost || 0))}</td><td class="r money">${esc(IX.money(p.price))}</td><td class="r">${mg.toFixed(1)}%</td><td>${p.expiry ? esc(IX.fmtD(p.expiry, 'DD MMM YYYY')) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`;
+    else host.innerHTML = `<div class="tbl-wrap"><table class="tbl stack"><thead><tr><th>Product</th><th>SKU</th><th>Categories</th><th class="r">Stock</th><th class="r x-profit">Cost</th><th class="r">Price</th><th class="r x-profit">Margin</th><th>Expiry</th></tr></thead><tbody>${list.map(p => { const st = sm.get(p.id) || 0; const mg = num(p.price) ? (num(p.price) - num(p.cost)) / num(p.price) * 100 : 0;
+      return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(p.sku || '')}</td><td>${prodTags(p, 3)}</td><td class="r" style="color:${!p.service && st <= (p.low ?? s.lowStock) ? 'var(--coral)' : 'inherit'}">${p.service ? '—' : esc(IX.fmtN(st, 0))}</td><td class="r money x-profit">${esc(IX.money(p.cost || 0))}</td><td class="r money">${esc(IX.money(p.price))}</td><td class="r x-profit">${mg.toFixed(1)}%</td><td>${p.expiry ? esc(IX.fmtD(p.expiry, 'DD MMM YYYY')) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`;
     IX.lazyMore(host, cur.length, list.length, () => { limit += 120; drawList(); });
   };
   const draw = () => { drawKpi(); drawChips(); drawList(); };
@@ -272,12 +272,14 @@ IX.route('products', v => {
     IX.save('settings', s, true); IX.saveMany('products', out); IX.toast(`Imported ${n} Products`); draw(); };
   IX.onData = () => { drawKpi(); drawChips(); drawList(); }; draw();
   const delAll = () => cur.map(p => p.id);
-  IX.selectable(v, { kind: 'products', one: 'Product', many: 'Products', allIds: delAll, extra: [{ k: 'cat', l: 'Change Category', fn: ids => moveCat('products', ids, 'set') }, { k: 'cat2', l: 'Add To Category', fn: ids => moveCat('products', ids, 'add') }] });
+  if (IX.canGo('settings')) IX.selectable(v, { kind: 'products', one: 'Product', many: 'Products', allIds: delAll, extra: [{ k: 'cat', l: 'Change Category', fn: ids => moveCat('products', ids, 'set') }, { k: 'cat2', l: 'Add To Category', fn: ids => moveCat('products', ids, 'add') }] });
 });
 
 /* ---- fast keyboard product entry ---- */
 let addedThisSession = 0;
 IX.editProduct = (id, preset = {}, after) => {
+  if (!IX.can('reports')) { IX.toast('Only The Owner Can Add Or Change Products.', 'err'); return; }
+  const brOpen = id ? IX.openingOf(IX.get('products', id), IX.branchOn() ? IX.branch() || 'main' : 'main') : 0;
   const s = IX.S.settings; const isNew = !id; let base = id ? IX.clone(IX.get('products', id)) : { name: '', unit: 'Pcs', category: 'General', tax: s.defaultTax, price: 0, cost: 0, opening: 0, ...preset };
   let p = IX.clone(base); const sm = IX.stockMap(); const stock = id ? sm.get(id) || 0 : num(p.opening); if (isNew) addedThisSession = 0;
   const F = (k, l, type = 'text', extra = '') => `<div class="f"><label>${l}</label><input class="in" data-k="${k}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(p[k] ?? '')}" ${extra}></div>`;
@@ -286,41 +288,46 @@ IX.editProduct = (id, preset = {}, after) => {
       ${id && !p.service ? `<div class="card" style="margin-top:12px;padding:12px;text-align:center"><div class="dim" style="font-size:12px">In Stock</div><div style="font:700 26px var(--f1)">${esc(IX.fmtN(stock, 0))}</div><div class="dim" style="font-size:12px">${esc(p.unit || '')}</div>${IX.damagedMap().get(id) ? `<div style="font-size:12px;margin-top:6px;color:var(--coral)">${esc(IX.fmtN(IX.damagedMap().get(id), 0))} Damaged</div>` : ''}</div>` : ''}
       ${isNew ? '<div class="dim" id="addedN" style="margin-top:12px;font-size:12.5px;text-align:center" hidden></div>' : ''}</div>
     <div class="fg c2">${F('name', 'Product / Service Name *', 'text', 'autocomplete="off"')}${F('price', 'Sale Price *', 'number')}
-    ${F('cost', 'Cost Price', 'number')}${isNew ? F('opening', 'Opening Stock', 'number') : `<div class="f"><label>Opening Stock</label><input class="in" data-k="opening" type="number" step="any" value="${esc(p.opening || 0)}"></div>`}
+    ${IX.can('profit') ? F('cost', 'Cost Price', 'number') : `<input type="hidden" data-k="cost" value="${esc(p.cost ?? 0)}">`}${isNew ? F('opening', 'Opening Stock', 'number') : `<div class="f"><label>Opening Stock${IX.branchOn() ? ' (' + esc(IX.branchName(IX.branch())) + ')' : ''}</label><input class="in" data-k="opening" type="number" step="any" value="${esc(brOpen)}"></div>`}
     <div class="f span2"><label>Categories <span class="dim" style="font-weight:500">(Pick One Or More — Type To Search)</span></label><div id="pcatPick"></div></div>
     ${F('sku', 'SKU / Code')}<div class="f"><label>Barcode</label><div class="row" style="flex-wrap:nowrap"><input class="in" data-k="barcode" value="${esc(p.barcode || '')}"><button class="btn sm" id="genbc" type="button">Generate</button></div></div>
     <div class="f"><label>Unit</label><input class="in" data-k="unit" list="unitL" value="${esc(p.unit || '')}"><datalist id="unitL">${s.units.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
     <div class="f"><label>Type</label><select class="in" data-k="service"><option value="">Stock Item (Goods)</option><option value="1" ${p.service ? 'selected' : ''}>Service (No Stock)</option></select></div>
     <div class="f"><label>Tax</label><select class="in" data-k="tax">${s.taxes.map(t => `<option value="${t.id}" ${t.id === p.tax ? 'selected' : ''}>${esc(t.name)} (${t.rate}%)</option>`).join('')}</select></div>
-    <div class="f"><label>Margin</label><input class="in" id="mg" disabled tabindex="-1"></div>
+    <div class="f x-profit"><label>Margin</label><input class="in" id="mg" disabled tabindex="-1"></div>
     ${F('low', 'Low Stock Alert At', 'number', `placeholder="${s.lowStock}"`)}${F('expiry', 'Expiry Date', 'date')}${F('batch', 'Batch No')}${F('checkDays', 'Check Warranty (Days)', 'number', `min="0" placeholder="${s.checkDays}"`)}
+    ${F('warranty', 'Warranty (Months)', 'number', 'min="0" placeholder="0"')}${IX.feat('imei') ? `<div class="f"><label>IMEI / Serial Number</label><select class="in" data-k="serial"><option value="">Do Not Ask</option><option value="1" ${p.serial ? 'selected' : ''}>Ask On Every Bill</option></select></div><div class="f span2" id="serF" ${p.serial ? '' : 'hidden'}><label>Numbers Already In Stock <span class="dim" style="font-weight:500">(Optional, Separate With Commas)</span></label><textarea class="in" id="serT" rows="2" placeholder="Scan Or Type The Numbers You Have Now">${esc((p.serials || []).join(', '))}</textarea></div>` : ''}
     <div class="f span2"><label>Description (Shows On Invoice)</label><textarea class="in" data-k="desc" rows="2">${esc(p.desc || '')}</textarea></div>
     ${p.barcode && window.JsBarcode ? '<div class="span2" id="bcPrev" style="background:#fff;border-radius:12px;padding:10px;text-align:center"></div>' : ''}</div></div>`,
-    foot: `${id ? '<button class="btn danger" data-del>Delete</button><button class="btn" data-label>Print Barcode Labels</button><span class="grow"></span>' : '<span class="dim" style="font-size:12px">Enter = Next Field · Ctrl+Enter = Save &amp; Add Next</span><span class="grow"></span>'}<button class="btn" data-c>${isNew ? 'Close' : 'Cancel'}</button>${isNew ? '<button class="btn" data-ok="close">Save & Close</button><button class="btn primary" data-ok="next"><svg class="i"><use href="#i-check"/></svg>Save & Add Next</button>' : '<button class="btn primary" data-ok="close"><svg class="i"><use href="#i-check"/></svg>Save Product</button>'}` });
+    foot: `${id ? `<button class="btn danger" data-del>Delete</button><button class="btn" data-label>Print Barcode Labels</button>${IX.feat('variants') && !p.service && !p.used ? '<button class="btn" data-var>Color And Storage</button>' : ''}<span class="grow"></span>` : '<span class="dim" style="font-size:12px">Enter = Next Field · Ctrl+Enter = Save &amp; Add Next</span><span class="grow"></span>'}<button class="btn" data-c>${isNew ? 'Close' : 'Cancel'}</button>${isNew ? '<button class="btn" data-ok="close">Save & Close</button><button class="btn primary" data-ok="next"><svg class="i"><use href="#i-check"/></svg>Save & Add Next</button>' : '<button class="btn primary" data-ok="close"><svg class="i"><use href="#i-check"/></svg>Save Product</button>'}` });
   const pick = IX.catPicker(m.querySelector('#pcatPick'), { value: IX.pcats(p), kind: 'products' });
   const mg = () => { const c = num(m.querySelector('[data-k=cost]').value), pr = num(m.querySelector('[data-k=price]').value); m.querySelector('#mg').value = pr ? `${((pr - c) / pr * 100).toFixed(1)}% · Profit ${IX.money(pr - c)}` : '—'; };
-  m.addEventListener('input', mg); mg();
+  m.addEventListener('input', mg); mg(); const serS = m.querySelector('[data-k=serial]'); if (serS) serS.onchange = () => { m.querySelector('#serF').hidden = !serS.value; };
   const bcp = m.querySelector('#bcPrev'); if (bcp) { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); try { JsBarcode(svg, p.barcode, { height: 50, fontSize: 13 }); bcp.appendChild(svg); } catch (e) { bcp.remove(); } }
   m.querySelector('#genbc').onclick = () => { m.querySelector('[data-k=barcode]').value = '2' + String(Date.now()).slice(-11); };
   m.querySelector('#pimg input').onchange = async e => { const f = e.target.files[0]; if (!f) return; p.img = await IX.imgToData(f, 220, 'image/jpeg', .82); m.querySelector('#pimg').innerHTML = `<img src="${p.img}" alt=""><input type="file" accept="image/*" hidden>`; };
   m.querySelector('#rmimg')?.addEventListener('click', () => { p.img = ''; m.querySelector('#pimg').innerHTML = 'Image Removed<input type="file" accept="image/*" hidden>'; });
   m.querySelector('[data-c]').onclick = () => m.close();
-  m.querySelector('[data-del]')?.addEventListener('click', async () => { if (await IX.confirm('Delete Product?', `${p.name} will be removed. Past documents keep their lines.`, 'Delete')) { IX.remove('products', id); m.close(); } });
+  m.querySelector('[data-var]')?.addEventListener('click', () => { m.close(); IX.go('variants-' + (p.vg || 'p:' + id)); });
+  m.querySelector('[data-del]')?.addEventListener('click', async () => { if (p.used && IX.S.used.some(u => u.pid === id)) { IX.toast('Delete It From Buy Used Phones.', 'err'); return; } if (await IX.ownerOK('delete') && await IX.confirm('Delete Product?', `${p.name} will be removed. Past documents keep their lines.`, 'Delete')) { IX.remove('products', id); m.close(); } });
   m.querySelector('[data-label]')?.addEventListener('click', () => barcodeLabels(IX.get('products', id)));
   const commit = (next) => {
     $$('[data-k]', m).forEach(el => { const k = el.dataset.k; p[k] = el.type === 'number' ? (el.value === '' ? (k === 'low' || k === 'checkDays' ? undefined : 0) : num(el.value)) : el.value.trim(); });
-    p.service = !!p.service; if (!p.name) { IX.toast('Name Is Required.', 'err'); m.querySelector('[data-k=name]').focus(); return; }
+    p.service = !!p.service; if ('serial' in p) p.serial = !!p.serial && !p.service; if (!num(p.warranty)) delete p.warranty;
+    if (p.serial && m.querySelector('#serT')) { const L = [...new Set(m.querySelector('#serT').value.split(/[\s,;]+/).map(IX.imeiKey).filter(Boolean))]; const other = L.find(k => IX.S.products.some(x => x.id !== id && (x.serials || []).includes(k))); if (other) { IX.toast(`${other} Is Already On Another Product.`, 'err'); return; } p.serials = L; }
+    if (!p.name) { IX.toast('Name Is Required.', 'err'); m.querySelector('[data-k=name]').focus(); return; }
     IX.setPCats(p, pick.get());
     let changed = false; for (const c of IX.pcats(p)) if (!s.categories.includes(c)) { s.categories.push(c); changed = true; } if (changed) IX.save('settings', s, true);
     if (p.low === undefined) delete p.low; if (p.checkDays === undefined) delete p.checkDays;
+    { const b = IX.branchOn() ? IX.branch() || 'main' : 'main'; if (b !== 'main') { p.openingB = { ...((id && IX.get('products', id).openingB) || {}), [b]: num(p.opening) }; p.opening = id ? num(IX.get('products', id).opening) : 0; } }
     const saved = IX.save('products', p);
     if (!next) { m.close(); IX.toast('Product Saved'); after && after(saved); return; }
     addedThisSession++; IX.toast(`Saved “${saved.name}” — Add The Next One`); after && after(saved);
     /* fresh form for the next product: keep category, unit, tax and type so only the new details are typed */
-    const keep = { unit: p.unit, tax: p.tax, service: p.service, low: p.low }; p = { name: '', price: 0, cost: 0, opening: 0, ...keep }; if (p.low === undefined) delete p.low;
-    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; if (['unit', 'tax', 'service', 'low'].includes(k)) return; el.value = ''; });
+    const keep = { unit: p.unit, tax: p.tax, service: p.service, low: p.low, serial: p.serial, warranty: p.warranty }; p = { name: '', price: 0, cost: 0, opening: 0, ...keep }; if (p.low === undefined) delete p.low;
+    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; if (['unit', 'tax', 'service', 'low', 'serial', 'warranty'].includes(k)) return; el.value = ''; });
     const im = m.querySelector('#pimg'); im.innerHTML = 'Click To Add<br>Product Image<input type="file" accept="image/*" hidden>'; im.querySelector('input').onchange = async e => { const f = e.target.files[0]; if (!f) return; p.img = await IX.imgToData(f, 220, 'image/jpeg', .82); im.innerHTML = `<img src="${p.img}" alt=""><input type="file" accept="image/*" hidden>`; };
-    m.querySelector('#bcPrev')?.remove(); mg(); const an = m.querySelector('#addedN'); if (an) { an.hidden = false; an.textContent = `${addedThisSession} Added This Session`; }
+    m.querySelector('#bcPrev')?.remove(); if (m.querySelector('#serT')) m.querySelector('#serT').value = ''; mg(); const an = m.querySelector('#addedN'); if (an) { an.hidden = false; an.textContent = `${addedThisSession} Added This Session`; }
     m.querySelector('.modal-b').scrollTop = 0; m.querySelector('[data-k=name]').focus();
   };
   m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => commit(b.dataset.ok === 'next'));
@@ -396,7 +403,7 @@ function stockAdjust() {
   m.querySelector('#sp').onchange = sync; sync();
   m.querySelector('[data-c]').onclick = () => m.close();
   m.querySelector('[data-ok]').onclick = () => { const p = IX.get('products', m.querySelector('#sp').value); if (!p) return; const diff = num(m.querySelector('#sn').value) - (sm.get(p.id) || 0);
-    p.opening = num(p.opening) + diff; p.adjustments = (p.adjustments || []).concat({ date: IX.today(), diff, reason: m.querySelector('#sr').value }).slice(-50); IX.save('products', p); m.close(); IX.toast(`Stock Adjusted By ${diff > 0 ? '+' : ''}${diff}`); };
+    IX.addOpening(p, diff); p.adjustments = (p.adjustments || []).concat({ date: IX.today(), diff, reason: m.querySelector('#sr').value }).slice(-50); IX.save('products', p); m.close(); IX.toast(`Stock Adjusted By ${diff > 0 ? '+' : ''}${diff}`); };
 }
 
 /* ================= EXPENSES ================= */
@@ -441,7 +448,7 @@ IX.editExpense = (id) => {
     <label class="switch span2"><input type="checkbox" id="erep" ${x.repeat ? 'checked' : ''}>Repeat Monthly (Auto-Add Next Month)</label></div>`,
     foot: `${id ? '<button class="btn danger" data-del>Delete</button><span class="grow"></span>' : ''}<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok><svg class="i"><use href="#i-check"/></svg>Save Expense</button>` });
   m.querySelector('[data-c]').onclick = () => m.close();
-  m.querySelector('[data-del]')?.addEventListener('click', async () => { if (await IX.confirm('Delete Expense?', 'This expense will be removed.', 'Delete')) { IX.remove('expenses', id); m.close(); } });
+  m.querySelector('[data-del]')?.addEventListener('click', async () => { if (IX.S.hr.some(h => h.exp === id)) { IX.toast('This Came From Salaries Or Commission. Remove It There.', 'err'); return; } if (await IX.ownerOK('delete') && await IX.confirm('Delete Expense?', 'This expense will be removed.', 'Delete')) { IX.remove('expenses', id); m.close(); } });
   m.querySelector('[data-ok]').onclick = () => { $$('[data-k]', m).forEach(el => x[el.dataset.k] = el.type === 'number' ? num(el.value) : el.value.trim()); x.repeat = m.querySelector('#erep').checked;
     if (!x.amount) { IX.toast('Enter An Amount.', 'err'); return; } if (x.category && !s.expenseCats.includes(x.category)) { s.expenseCats.push(x.category); IX.save('settings', s, true); }
     if (x.repeat && !x.repeatNext) x.repeatNext = IX.addMonths(x.date, 1);

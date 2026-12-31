@@ -16,6 +16,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
+      - name: Newer Installer Tool (the old one crashed in about 1 of 6 silent updates)
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.13 -y --no-progress | Select-Object -Last 3
+          $v = & 'C:\Program Files (x86)\NSIS\makensis.exe' /VERSION; if ($v -ne 'v3.13') { throw "NSIS $v" }
+          Invoke-WebRequest https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z -OutFile nsis.7z
+          7z x nsis.7z -oC:\nsisnew -y | Out-Null; Remove-Item nsis.7z; Copy-Item 'C:\Program Files (x86)\NSIS\*' C:\nsisnew -Recurse -Force
+          if (-not (Test-Path C:\nsisnew\elevate.exe)) { throw 'elevate.exe missing' }
+          "ELECTRON_BUILDER_NSIS_DIR=C:\nsisnew" >> $env:GITHUB_ENV
       - name: Package Installer
         working-directory: desktop
         run: |
