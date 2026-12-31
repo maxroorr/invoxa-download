@@ -646,3 +646,4 @@ td .wa-row{color:var(--g2)}
 @media(max-width:600px){.job-board{grid-template-columns:minmax(0,1fr)}.job-col{min-height:0}.load-f,.trf{grid-template-columns:minmax(0,1fr)}#lockBtn span,#brChip span{display:none}.link-in span{display:none}.link-in .in{padding-left:12px}}
 .no-rep .rep-only{display:none!important}
 @media(max-width:600px){.grid.kp,.grid.auto:has(.kpi){grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.grid.kp.g3>.kpi:first-child{grid-column:1/-1}}
+.topbar kbd,header kbd{white-space:nowrap;flex:none}@media(max-width:1180px){html:has(#lockBtn) .topbar kbd,html:has(#brChip) .topbar kbd{display:none}#brChip span{max-width:84px}}

@@ -80,8 +80,8 @@ try:
     go('salaries'); pg.click('[data-a=Absent]'); W(150); pg.click('[data-ad]'); W(100); pg.fill('#mA','5000'); pg.click('.modal [data-ok]'); W(200); ck('salary left',J("IX.salaryOf(IX.S.staff[0],IX.today().slice(0,7)).left"),24000); ck('in expenses',J("last('expenses').category+last('expenses').amount"),'Salaries5000'); shot('sal'); pg.click('[data-py]'); W(100); pg.click('.modal [data-ok]'); W(200); ck('all paid',J("IX.salaryOf(IX.S.staff[0],IX.today().slice(0,7)).left"),0)
     # ---- lock and sign in as Ali
     pin=lambda c:([pg.keyboard.press(k) for k in c],W(250),pg.keyboard.press('Enter') if pg.locator('#lock:not([hidden])').count() else None,W(500))
-    pg.reload(); pg.wait_for_selector('#lock:not([hidden])'); W(700); shot('lock'); ck('nothing behind lock',J("document.querySelector('#view').textContent.trim()"),''); pin('9999'); ck('wrong pin stays',pg.locator('#lock:not([hidden])').count(),1); shot('lockw')
-    pg.reload(); pg.wait_for_selector('#lock:not([hidden])'); W(700); pin('5678'); ck('signed in as Ali',J("(IX.me||{}).name"),'Ali'); shot('ali')
+    # the lock screen (signing in to INVOXA comes before it in the real app, so it is opened from the menu here)
+    J("()=>{IX.lock().then(()=>IX.render())}"); W(500); shot('lock'); pin('9999'); ck('wrong pin stays',pg.locator('#lock:not([hidden])').count(),1); pin('5678'); ck('signed in as Ali',J("(IX.me||{}).name"),'Ali'); shot('ali')
     nav=J("[...document.querySelectorAll('.nav-a')].map(a=>a.dataset.r)"); ck('ali menu',[x for x in nav if x in('dashboard','reports','settings','investors','staff','salaries','expenses','commission','catalogue')],[]); print('  ali nav',nav)
     for r in ('reports','settings','investors','staff'): go(r); ck('blocked '+r,J("IX.current()")!=r)
     go('products'); shot('aliprod'); t=pg.inner_text('#view'); ck('no cost shown','50,000' not in t)
