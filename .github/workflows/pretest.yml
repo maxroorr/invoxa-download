@@ -4,7 +4,7 @@ permissions: { contents: read }
 jobs:
   probe:
     runs-on: windows-latest
-    strategy: { fail-fast: false, matrix: { n: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3] } }
     env: { PYTHONUTF8: '1', PR_T: 'C:\pr\receipt.prn', PR_A: 'C:\pr\a4.pdf' }
     defaults: { run: { shell: pwsh } }
     steps:
@@ -13,6 +13,7 @@ jobs:
         with: { node-version: 20 }
       - name: Newer NSIS
         run: |
+          choco install nsis -y --no-progress | Select-Object -Last 4
           Get-ChildItem 'C:\Program Files (x86)\NSIS\makensis.exe','C:\Program Files (x86)\NSIS\Bin\makensis.exe' -ErrorAction SilentlyContinue | ForEach-Object { "HAVE $($_.FullName) " + (& $_.FullName /VERSION) }
           "CPU " + (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
       - name: Build
