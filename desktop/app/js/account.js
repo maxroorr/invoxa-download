@@ -355,7 +355,7 @@ A.openAdmin = () => {
   if (N && N.openAdmin) N.openAdmin(adminUrl()); else window.open(adminUrl(), '_blank', 'noopener');
 };
 function addAdminNav() {
-  const nav = $('#nav'); if (!nav || nav.querySelector('[data-admin]')) return;
+  const nav = $('#nav'); if (!nav || nav.querySelector('[data-admin]') || IX.me) return;
   const a = document.createElement('a'); a.className = 'nav-a'; a.href = '#'; a.dataset.admin = '1';
   a.innerHTML = '<svg class="i"><use href="#i-gear"/></svg><span>Admin Dashboard</span>';
   a.onclick = e => { e.preventDefault(); A.openAdmin(); };
@@ -412,7 +412,7 @@ IX.route && IX.route('account', async v => {
 
 /* ---------------- cloud sync: owner, team, phone and web share one business ---------------- */
 const Sync = A.Sync = { dirty: new Map(), timer: 0, pulling: false };
-const KINDS = ['docs', 'customers', 'suppliers', 'products', 'expenses', 'investors'];
+const KINDS = IX.KINDS;
 /* the list of changes waiting to sync is kept on disk, so work done offline is sent the next time the internet is there */
 const QKEY = () => 'invoxa.syncq.' + (ST.org || '');
 const saveQ = () => { try { localStorage.setItem(QKEY(), JSON.stringify([...Sync.dirty.values()].map(c => ({ kind: c.kind, id: c.id, deleted: c.deleted })))); } catch (e) {} };
@@ -433,6 +433,8 @@ Sync.pull = async (first) => {
   if (Sync.pulling || !ST.token || !navigator.onLine) return; Sync.pulling = true; let changed = 0;
   try {
     const key = 'since_' + ST.org; let since = ST[key] || 0;
+    /* this version keeps more kinds of records: read everything once, so nothing saved by a newer app is missed */
+    const kk = 'kinds_' + ST.org; const again = since && ST[kk] !== KINDS.length; if (again) since = 0;
     for (let i = 0; i < 20; i++) {
       const r = await api(`/api/sync?org=${encodeURIComponent(ST.org)}&since=${since}`);
       for (const rec of r.records) {
@@ -447,7 +449,7 @@ Sync.pull = async (first) => {
     if (first && !ST[key] && IX.hasLocalData()) { // first link of this PC: upload what is already here
       for (const k of KINDS) for (const x of IX.S[k]) Sync.mark(k, x); Sync.mark('settings', IX.S.settings);
     }
-    ST[key] = since; persist();
+    ST[key] = Math.max(since, ST[key] || 0); ST[kk] = KINDS.length; persist();
     if (changed) { IX.bump(); IX.Store.saveLocal(); IX.Store.emit('sync'); try { IX.paintMe(); } catch (e) {} }
     IX.setSync && IX.setSync('cloud');
   } catch (e) { if (e.status === 402) IX.toast('Your Plan Has Ended — Cloud Sync Is Paused.', 'err'); IX.setSync && IX.setSync('local'); }

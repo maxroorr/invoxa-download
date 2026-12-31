@@ -17,16 +17,23 @@ IX.paintMe = () => { const s = IX.S.settings; const a = $('#meAvatar'); if (!a) 
 IX.paintSound = () => $('#soundBtn').classList.toggle('off', !IX.S.settings.sound);
 
 /* PIN lock */
-IX.lock = () => new Promise(res => {
-  const L = $('#lock'); L.hidden = false; let pin = '';
+let wrong = 0, wait = 0, locking = null;
+IX.lock = () => locking || (locking = new Promise(res => {
+  const L = $('#lock'); L.hidden = false; $('#app').inert = true; document.activeElement && document.activeElement.blur && document.activeElement.blur(); let pin = '';
   const dots = () => $('#pinDots').innerHTML = Array.from({ length: 6 }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('');
   $('#pinPad').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '✓'].map(k => `<button data-k="${k}">${k}</button>`).join('');
-  const tryIt = async () => { if ((await IX.sha(pin)) === IX.S.settings.pinHash) { L.hidden = true; document.removeEventListener('keydown', kd); IX.sfx('ok'); res(true); } else { $('#pinErr').textContent = 'Wrong PIN — Try Again'; $('.lock-card').classList.add('shake'); setTimeout(() => $('.lock-card').classList.remove('shake'), 450); pin = ''; dots(); IX.sfx('err'); } };
-  const press = k => { $('#pinErr').textContent = ''; if (k === 'C') pin = ''; else if (k === '✓') { tryIt(); return; } else if (pin.length < 6) pin += k; dots(); IX.sfx('tap'); if (pin.length === 6) tryIt(); };
+  const open = () => { L.hidden = true; $('#app').inert = false; locking = null; wrong = 0; document.removeEventListener('keydown', kd); IX.sfx('ok'); res(true); };
+  $('.lock-card p.muted').textContent = IX.S.staff.some(s => s.pin) && IX.feat('staff') ? 'Enter Your PIN. It Opens Your Own Menu.' : 'Enter Your PIN To Unlock INVOXA';
+  { let f = $('#pinForgot'); if (!f) { f = document.createElement('button'); f.id = 'pinForgot'; f.className = 'btn sm ghost'; f.textContent = 'Forgot The Owner PIN?'; $('#pinErr').after(f); } f.hidden = !(IX.Account && IX.Account.enabled); f.onclick = () => forgot(open); }
+  const tryIt = async () => { if (!pin) return; if (Date.now() < wait) { $('#pinErr').textContent = `Too Many Wrong PINs. Try Again In ${Math.ceil((wait - Date.now()) / 1000)} Seconds.`; pin = ''; dots(); return; } if (await IX.signInPin(pin)) open(); else { if (++wrong % 5 === 0) wait = Date.now() + 30000; $('#pinErr').textContent = 'Wrong PIN, Try Again'; $('.lock-card').classList.add('shake'); setTimeout(() => $('.lock-card').classList.remove('shake'), 450); pin = ''; dots(); IX.sfx('err'); } };
+  const press = k => { if (L.hidden || document.querySelector('#modalRoot .modal-bg')) return; $('#pinErr').textContent = ''; if (k === 'C') pin = ''; else if (k === '✓') { tryIt(); return; } else if (pin.length < 6) pin += k; dots(); IX.sfx('tap'); if (pin.length === 6) tryIt(); };
   $('#pinPad').onclick = e => { const b = e.target.closest('[data-k]'); if (b) press(b.dataset.k); };
-  const kd = e => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') { pin = pin.slice(0, -1); dots(); } else if (e.key === 'Enter') tryIt(); };
+  const kd = e => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') { pin = pin.slice(0, -1); dots(); } else if (e.key === 'Enter' && !(e.target.closest && e.target.closest('#pinForgot,.modal-bg'))) { e.preventDefault(); tryIt(); } };
   document.addEventListener('keydown', kd); dots();
-});
+}));
+/* the owner proves himself with the INVOXA password, then the PIN is taken off so a new one can be set */
+function forgot(open) { const m = IX.modal({ title: 'Forgot The Owner PIN', body: '<p class="muted" style="margin-top:0">Type The Password Of The INVOXA Account That Owns This Business. The Internet Is Needed.</p><div class="f"><label for="fgP">Password</label><input class="in" id="fgP" type="password" autocomplete="current-password"></div><p class="err" id="fgE" role="alert"></p>', foot: '<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>Open INVOXA</button>' }); m.querySelector('[data-c]').onclick = () => m.close();
+  m.querySelector('[data-ok]').onclick = async e => { const b = e.target; b.disabled = true; try { await IX.Account.api('/api/auth/check', { method: 'POST', body: { org: IX.Account.orgKey(), password: m.querySelector('#fgP').value }, noAuthReset: true }); const s = IX.S.settings; s.pinHash = ''; s.ownerPin = ''; IX.save('settings', s, true); m.close(); IX.signInOwner(); open(); IX.toast('The Old PIN Is Removed. Set A New One In Settings, Security.'); } catch (x) { m.querySelector('#fgE').textContent = x.message; } b.disabled = false; }; }
 
 /* app icon for the desktop app (drawn, 256px) */
 function drawIcon() {
@@ -84,12 +91,13 @@ function automation() {
   if (r || e) IX.Store.emit('all');
 }
 
+const $$nav = () => document.querySelectorAll('.nav-a').forEach(a => a.classList.toggle('on', a.dataset.r === IX.current()));
 /* global events */
 function wire() {
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-act]'); if (!a) return;
     const k = a.dataset.act;
-    if (k === 'new-invoice') IX.newDoc('invoice'); else if (k === 'new-quote') IX.newDoc('quote'); else if (k === 'new-expense') IX.editExpense(); else if (k === 'new-receipt') IX.newDoc('receipt');
+    if (!IX.can('bills')) return IX.toast('You Can Not Make Bills.', 'err'); if (k === 'new-invoice') IX.newDoc('invoice'); else if (k === 'new-quote') IX.newDoc('quote'); else if (k === 'new-expense') IX.editExpense(); else if (k === 'new-receipt') IX.newDoc('receipt');
   });
   $('#searchBtn').onclick = () => IX.palette();
   $('#bellBtn').onclick = () => IX.alertsPanel();
@@ -106,15 +114,16 @@ function wire() {
   const openSide = () => { $('#side').classList.add('open'); $('#sideScrim').classList.add('on'); };
   $('#menuBtn').onclick = () => $('#side').classList.contains('open') ? IX.closeSide() : openSide();
   $('#tabMore').onclick = openSide; $('#sideScrim').onclick = IX.closeSide;
-  $('#meBox').onclick = () => { location.hash = 'settings'; IX.openSettingsTab('company'); };
+  $('#meBox').onclick = () => { if (!IX.canGo('settings')) return; location.hash = 'settings'; IX.openSettingsTab('company'); };
   document.addEventListener('keydown', e => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+    if (!$('#lock').hidden) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); IX.palette(); return; }
-    if (e.altKey && !e.ctrlKey) { const map = { n: () => IX.newDoc('invoice'), q: () => IX.newDoc('quote'), c: () => IX.editParty('customers'), p: () => IX.editProduct(), e: () => IX.editExpense(), r: () => IX.newDoc('receipt') }; const f = map[e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); } }
+    if (e.altKey && !e.ctrlKey) { if (!$('#lock').hidden) return; const ok = IX.can('bills'); const map = { n: () => ok && IX.newDoc('invoice'), q: () => ok && IX.newDoc('quote'), c: () => ok && IX.editParty('customers'), p: () => IX.editProduct(), e: () => IX.canGo('expenses') && IX.editExpense(), r: () => ok && IX.newDoc('receipt') }; const f = map[e.key.toLowerCase()]; if (f) { e.preventDefault(); f(); } }
     if (!typing && e.key === '/' && !document.querySelector('.modal-bg')) { e.preventDefault(); IX.palette(); }
   });
   window.addEventListener('hashchange', IX.render);
-  IX.Store.onChange(() => { IX.onData && !document.querySelector('.modal-bg .editor') && IX.onData(); IX.updateBadges(); });
+  IX.Store.onChange(k => { if (['staff', 'sync', 'all', 'branches'].includes(k)) { if (IX.me === null && document.documentElement.classList.contains('is-staff')) { IX.lock().then(() => IX.render()); return; } IX.paintLock(); IX.paintBranch(); if (k === 'sync') { IX.buildNav(); $$nav(); } } IX.onData && !document.querySelector('.modal-bg .editor') && IX.onData(); IX.updateBadges(); });
 }
 
 /* boot */
@@ -126,8 +135,8 @@ function wire() {
   try { const b = window.INVOXA_BUILD; $('#verTxt').textContent = 'INVOXA Invoice Studio' + (b && b.version ? ' v' + b.version : ''); } catch (e) {}
   IX.injectPaperCSS(); IX.buildNav(); wire(); IX.paintMe(); IX.paintSound(); IX.setSync('local');
   const hadLocal = IX.hasLocalData() || IX.S.settings.onboarded;
-  // first paint quickly from local data
-  IX.render();
+  // first paint quickly from local data (never behind a PIN)
+  const locked = IX.lockNeeded(); if (!locked) IX.render(); else $('#app').style.visibility = 'hidden';
   const minSplash = new Promise(r => setTimeout(r, 120));
   // cloud sync (private per-user)
   let cloud = false;
@@ -147,8 +156,8 @@ function wire() {
     await minSplash;
     const sp = $('#splash'); sp.classList.add('out'); setTimeout(() => sp.remove(), 400);
   }
-  if (IX.S.settings.pinHash) await IX.lock();
-  IX.paintMe(); IX.paintSound();
+  if (IX.lockNeeded()) { $('#app').style.visibility = 'hidden'; await IX.lock(); } $('#app').style.visibility = '';
+  IX.paintLock(); IX.paintBranch(); IX.Photos.push(); IX.paintMe(); IX.paintSound();
   automation();
   IX.render();
   desktopSetup();

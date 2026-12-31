@@ -24,7 +24,7 @@ IX.route('dashboard', v => {
   const exp = (a, b) => IX.S.expenses.reduce((y, x) => y + (inR(x.date, a, b) ? num(x.amount) : 0), 0);
   const col = (a, b) => IX.S.docs.reduce((x, d) => x + (T[d.type]?.sale && d.type !== 'credit' && !d.void ? (d.payments || []).reduce((y, p) => y + (inR(p.date || '', a, b) ? num(p.amount) : 0), 0) : 0), 0);
   const revP = rev(ps, pe), revQ = rev(qs, qe), colP = col(ps, pe), colQ = col(qs, qe), expP = exp(ps, pe), expQ = exp(qs, qe);
-  const profP = revP - cogs(ps, pe) - expP, profQ = revQ - cogs(qs, qe) - expQ;
+  const profP = revP - cogs(ps, pe) - expP + IX.otherIncome(ps, pe), profQ = revQ - cogs(qs, qe) - expQ + IX.otherIncome(qs, qe);
   const open = sd.filter(d => d.type !== 'credit' && IX.calc(d).due > 0.004);
   const outstanding = open.reduce((x, d) => x + IX.calc(d).due, 0);
   const overdueDocs = open.filter(d => IX.status(d) === 'overdue'); const overdue = overdueDocs.reduce((x, d) => x + IX.calc(d).due, 0);
@@ -69,7 +69,7 @@ IX.route('dashboard', v => {
       .map(([a, l, sub, ic, c]) => `<button class="qa ${c}" data-q="${a}"><span class="qi"><svg class="i"><use href="#i-${ic}"/></svg></span><span>${l}<small>${sub}</small></span></button>`).join('')}
   </div>
   <div class="grid g4">
-    ${kpis.map(([l, n, ic, cls, sub, sp]) => `<div class="card kpi ${cls}"><div class="lbl"><span class="dot"><svg class="i"><use href="#i-${ic}"/></svg></span>${l} <span class="dim" style="margin-left:auto;font-size:11.5px">${l === 'Outstanding' ? 'All Time' : plabel}</span></div><div class="val money">${esc(IX.money(n))}</div><div class="chg">${sub}</div>${sp}</div>`).join('')}
+    ${kpis.filter(k => k[0] !== 'Net Profit' || IX.can('profit')).map(([l, n, ic, cls, sub, sp]) => `<div class="card kpi ${cls}"><div class="lbl"><span class="dot"><svg class="i"><use href="#i-${ic}"/></svg></span>${l} <span class="dim" style="margin-left:auto;font-size:11.5px">${l === 'Outstanding' ? 'All Time' : plabel}</span></div><div class="val money">${esc(IX.money(n))}</div><div class="chg">${sub}</div>${sp}</div>`).join('')}
   </div>
   <div class="dash-main">
     <div class="card"><div class="card-h"><div><h3>Sales & Spending</h3><p>Last 12 Months · ${esc(sym)}</p></div><div class="legend"><span><i style="background:#0a9d61"></i>Sales</span><span><i style="background:#2d6cdf"></i>Collected</span><span><i style="background:#e5482f"></i>Spending</span></div></div><div class="fig" id="c1" style="min-height:280px"></div></div>
@@ -93,6 +93,7 @@ IX.route('dashboard', v => {
   IX.donut($('#c2', v), [{ name: 'Paid', value: st.paid, color: '#0a9d61' }, { name: 'Unpaid', value: st.sent, color: '#2d6cdf' }, { name: 'Part Paid', value: st.partial, color: '#d48a00' }, { name: 'Overdue', value: st.overdue, color: '#e5482f' }],
     [IX.short(st.paid + st.sent + st.partial + st.overdue), 'Total Billed']);
   v.addEventListener('click', e => {
+    const go = e.target.closest('[data-go]'); if (go) return IX.go(go.dataset.go);
     const r = e.target.closest('[data-doc]'); if (r) return IX.viewDoc(r.dataset.doc);
     const p = e.target.closest('[data-prod]'); if (p) return IX.editProduct(p.dataset.prod);
     const q = e.target.closest('[data-q]'); if (q) { const k = q.dataset.q; return k === 'new-invoice' ? IX.newDoc('invoice') : k === 'new-quote' ? IX.newDoc('quote') : k === 'pos' ? IX.go('pos') : k === 'new-customer' ? IX.editParty('customers') : k === 'new-product' ? IX.editProduct() : IX.editExpense(); }
@@ -105,28 +106,29 @@ IX.route('dashboard', v => {
   IX.onData = () => IX.render();
 });
 function alertRow(a) {
-  if (a.kind === 'overdue' || a.kind === 'billdue') { const c = IX.calc(a.doc); return `<div class="alert-it click" data-doc="${a.doc.id}" style="cursor:pointer"><span class="ic" style="background:var(--coral-s);color:var(--coral)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.doc.number)}</b> ${a.kind === 'billdue' ? 'Bill To Pay' : 'Overdue'} ${a.days} Day${a.days === 1 ? '' : 's'}<div class="dim" style="font-size:12px">${esc(IX.party(a.doc).name || '')} · ${esc(IX.money(c.due))}</div></div></div>`; }
+  if (a.kind === 'cheque') return `<div class="alert-it click" data-go="cheques" style="cursor:pointer"><span class="ic" style="background:var(--amber-s);color:var(--amber)"><svg class="i" style="width:16px"><use href="#i-receipt"/></svg></span><div class="grow"><b>Cheque ${esc(a.c.no)} ${a.days > 0 ? 'Tomorrow' : a.days === 0 ? 'Today' : 'Date Passed'}</b><div class="dim" style="font-size:12px">${a.c.dir === 'in' ? 'From' : 'To'} ${esc(a.c.party)} · ${esc(IX.money(a.c.amount))}</div></div></div>`;
+  if (a.kind === 'overdue' || a.kind === 'billdue') { const c = IX.calc(a.doc); return `<div class="alert-it click" data-doc="${a.doc.id}" style="cursor:pointer"><span class="ic" style="background:var(--coral-s);color:var(--coral)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.doc.number)}</b> ${a.kind === 'billdue' ? 'Bill To Pay' : 'Overdue'} ${a.days} Day${a.days === 1 ? '' : 's'}<div class="dim" style="font-size:12px">${esc(IX.party(a.doc).name || '')} · ${esc(IX.money(a.late ? a.late.amount : c.due))}${a.late ? ' Installment' : ''}</div></div></div>`; }
   if (a.kind === 'stock') return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:var(--amber-s);color:var(--amber)"><svg class="i" style="width:16px"><use href="#i-box"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.q <= 0 ? 'Out Of Stock' : 'Only ' + IX.fmtN(a.q, 0) + ' Left'} · Reorder Soon</div></div></div>`;
   return `<div class="alert-it" data-prod="${a.p.id}" style="cursor:pointer"><span class="ic" style="background:var(--violet-s);color:var(--violet)"><svg class="i" style="width:16px"><use href="#i-bell"/></svg></span><div class="grow"><b>${esc(a.p.name)}</b><div class="dim" style="font-size:12px">${a.days < 0 ? 'Expired ' + (-a.days) + ' Days Ago' : 'Expires In ' + a.days + ' Days'}</div></div></div>`;
 }
 IX.alertsPanel = () => {
   const al = IX.alerts();
   const m = IX.modal({ title: 'Alerts & Reminders', size: 'wide', body: al.length ? `<div style="display:grid;gap:8px">${al.map(alertRow).join('')}</div>
-    ${al.some(a => a.kind === 'overdue') ? `<div class="card" style="margin-top:14px;background:var(--mist);border:0"><b>Automatic Reminders</b><p class="muted" style="margin:6px 0 10px">Send A Polite WhatsApp Reminder To Every Overdue Customer With A Phone Number.</p><div style="display:grid;gap:6px">${al.filter(a => a.kind === 'overdue').map(a => { const p = IX.party(a.doc); return p.phone ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(String(p.phone).replace(/\D/g, '').replace(/^0/, '92'))}?text=${encodeURIComponent(`Assalam-o-Alaikum ${p.name}, a gentle reminder that invoice ${a.doc.number} of ${IX.money(IX.calc(a.doc).due)} was due on ${IX.fmtD(a.doc.due)}. Kindly arrange payment. Thank you! — ${IX.S.settings.company.name}`)}"><svg class="i"><use href="#i-whatsapp"/></svg>Remind ${esc(p.name)} · ${esc(a.doc.number)}</a>` : ''; }).join('')}</div></div>` : ''}`
+    ${al.some(a => a.kind === 'overdue') ? `<div class="card" style="margin-top:14px;background:var(--mist);border:0"><b>Automatic Reminders</b><p class="muted" style="margin:6px 0 10px">Send A Polite WhatsApp Reminder To Every Overdue Customer With A Phone Number.</p><div style="display:grid;gap:6px">${al.filter(a => a.kind === 'overdue').map(a => { const p = IX.party(a.doc); return p.phone ? `<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/${esc(String(p.phone).replace(/\D/g, '').replace(/^0/, '92'))}?text=${encodeURIComponent(`Assalam-o-Alaikum ${p.name}, a gentle reminder that ${a.late ? 'the installment for bill' : 'invoice'} ${a.doc.number} of ${IX.money(a.late ? a.late.amount : IX.calc(a.doc).due)} was due on ${IX.fmtD(a.late ? a.late.date : a.doc.due)}. Kindly arrange payment. Thank you! — ${IX.S.settings.company.name}`)}"><svg class="i"><use href="#i-whatsapp"/></svg>Remind ${esc(p.name)} · ${esc(a.doc.number)}</a>` : ''; }).join('')}</div></div>` : ''}`
     : IX.empty('All Clear', 'No Overdue Invoices, Low Stock Or Expiring Products.') });
-  m.addEventListener('click', e => { const r = e.target.closest('[data-doc]'); if (r) { m.close(); IX.viewDoc(r.dataset.doc); } const p = e.target.closest('[data-prod]'); if (p) { m.close(); IX.editProduct(p.dataset.prod); } });
+  m.addEventListener('click', e => { const go = e.target.closest('[data-go]'); if (go) { m.close(); return IX.go(go.dataset.go); } const r = e.target.closest('[data-doc]'); if (r) { m.close(); IX.viewDoc(r.dataset.doc); } const p = e.target.closest('[data-prod]'); if (p) { m.close(); IX.editProduct(p.dataset.prod); } });
 };
 
 /* ================= REPORTS ================= */
 const REPORTS = [
-  ['sales', 'Sales Summary', 'Sales'], ['customer', 'Sales By Customer', 'Sales'], ['product', 'Sales By Product & Profit', 'Sales'], ['category', 'Sales By Category', 'Sales'], ['salesperson', 'Sales By Salesperson', 'Sales'], ['daily', 'Daily Cash Report', 'Sales'],
+  ['sales', 'Sales Summary', 'Sales'], ['customer', 'Sales By Customer', 'Sales'], ['product', 'Sales By Product & Profit', 'Sales'], ['category', 'Sales By Category', 'Sales'], ['salesperson', 'Sales By Salesperson', 'Sales'], ['branch', 'Sales By Branch', 'Sales'], ['daily', 'Daily Cash Report', 'Sales'],
   ['aging', 'Receivables Aging', 'Money'], ['payments', 'Payments Received', 'Money'], ['payables', 'Payables (Bills To Pay)', 'Money'], ['tax', 'Tax Summary', 'Money'], ['pl', 'Profit & Loss', 'Money'],
   ['expenses', 'Expenses By Category', 'Spending'], ['purchases', 'Purchases By Supplier', 'Spending'],
   ['inventory', 'Inventory Valuation', 'Stock'], ['lowstock', 'Low Stock & Expiry', 'Stock'], ['movement', 'Stock Movement', 'Stock']
 ];
 IX.route('reports', v => {
   let cur = 'sales', range = 'month', from = '', to = '';
-  v.innerHTML = `<div class="page-h"><div><h1>Reports</h1><p>16 Live Reports — Pick A Period, Export To PDF Or CSV.</p></div></div>
+  v.innerHTML = `<div class="page-h"><div><h1>Reports</h1><p>Pick A Report And A Period, Export To PDF Or CSV.</p></div></div>
   <div class="set-layout"><div class="set-nav" id="rn">${['Sales', 'Money', 'Spending', 'Stock'].map(g => `<div class="nav-h">${g}</div>` + REPORTS.filter(r => r[2] === g).map(([k, l]) => `<button data-r="${k}" class="${k === cur ? 'on' : ''}">${l}</button>`).join('')).join('')}</div>
   <div><div class="card" style="margin-bottom:14px"><div class="row"><h3 id="rt" class="grow"></h3>
     <select class="in sm" id="rr" style="width:auto">${[['today', 'Today'], ['week', 'This Week'], ['month', 'This Month'], ['lastmonth', 'Last Month'], ['quarter', 'This Quarter'], ['lastquarter', 'Last Quarter'], ['year', 'This Year'], ['lastyear', 'Last Year'], ['30', 'Last 30 Days'], ['90', 'Last 90 Days'], ['365', 'Last 12 Months'], ['all', 'All Time'], ['custom', 'Custom Range']].map(([k, l]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -170,10 +172,10 @@ function build(k, a, b) {
         kpis: [['Total Sales', tot(rows, 4)], ['Collected', tot(rows, 5)], ['Gross Profit', tot(rows, 6)], ['Documents', tot(rows, 1), 'int']],
         chart: rows.length ? { type: 'bar', labels: rows.map(r => r[0].replace(/ \d{4}$/, '')), series: [{ name: 'Sales', color: '#00a862', values: rows.map(r => r[4]) }, { name: 'Profit', color: '#2f7cf6', values: rows.map(r => r[6]) }] } : null };
     }
-    case 'customer': case 'salesperson': {
-      const m = {}; for (const d of sd) { const key = k === 'customer' ? (IX.party(d).name || 'Walk-In') : (d.salesperson || 'Unassigned'); const c = IX.calc(d); const g = sign(d); const o = m[key] = m[key] || [key, 0, 0, 0, 0, 0]; o[1]++; o[2] += g * c.total; o[3] += g * c.paid; o[4] += g * c.due; o[5] += g * c.profit; }
+    case 'customer': case 'salesperson': case 'branch': {
+      const m = {}; for (const d of sd) { const key = k === 'customer' ? (IX.party(d).name || 'Walk-In') : k === 'branch' ? IX.branchName(d.branch) : (d.salesperson || 'Unassigned'); const c = IX.calc(d); const g = sign(d); const o = m[key] = m[key] || [key, 0, 0, 0, 0, 0]; o[1]++; o[2] += g * c.total; o[3] += g * c.paid; o[4] += g * c.due; o[5] += g * c.profit; }
       const rows = Object.values(m).sort((x, y) => y[2] - x[2]);
-      return { cols: [[k === 'customer' ? 'Customer' : 'Salesperson'], ['Documents', 'r'], ['Sales', 'r', 'm'], ['Paid', 'r', 'm'], ['Balance', 'r', 'm'], ['Profit', 'r', 'm']], rows, foot: ['Total', tot(rows, 1), tot(rows, 2), tot(rows, 3), tot(rows, 4), tot(rows, 5)],
+      return { cols: [[k === 'customer' ? 'Customer' : k === 'branch' ? 'Branch' : 'Salesperson'], ['Documents', 'r'], ['Sales', 'r', 'm'], ['Paid', 'r', 'm'], ['Balance', 'r', 'm'], ['Profit', 'r', 'm']], rows, foot: ['Total', tot(rows, 1), tot(rows, 2), tot(rows, 3), tot(rows, 4), tot(rows, 5)],
         chart: rows.length ? { type: 'bar', labels: rows.slice(0, 10).map(r => r[0].split(' ')[0]), series: [{ name: 'Sales', color: '#00a862', values: rows.slice(0, 10).map(r => r[2]) }, { name: 'Balance', color: '#ff5a3c', values: rows.slice(0, 10).map(r => r[4]) }] } : null };
     }
     case 'product': case 'category': {
@@ -220,8 +222,8 @@ function build(k, a, b) {
       const sales = sd.reduce((x, d) => x + sign(d) * (IX.calc(d).subtotal + IX.calc(d).fees + IX.calc(d).ship), 0);
       const cogs = sd.reduce((x, d) => x + sign(d) * IX.calc(d).cost, 0);
       const exps = {}; for (const x of IX.S.expenses.filter(x => inR(x.date))) exps[x.category] = (exps[x.category] || 0) + num(x.amount) - num(x.tax);
-      const te = Object.values(exps).reduce((x, y) => x + y, 0); const gp = sales - cogs; const np = gp - te;
-      const rows = [['Revenue (Net Of Tax)', sales], ['Cost Of Goods Sold', -cogs], ['Gross Profit', gp], ...Object.entries(exps).map(([k2, val]) => ['Expense · ' + k2, -val]), ['Total Expenses', -te], ['Net Profit', np]];
+      const te = Object.values(exps).reduce((x, y) => x + y, 0); const gp = sales - cogs; const oi = IX.otherIncome(a, b); const np = gp + oi - te;
+      const rows = [['Revenue (Net Of Tax)', sales], ['Cost Of Goods Sold', -cogs], ['Gross Profit', gp], ...(oi ? [['Load And Wallet Commission', oi]] : []), ...Object.entries(exps).map(([k2, val]) => ['Expense · ' + k2, -val]), ['Total Expenses', -te], ['Net Profit', np]];
       return { cols: [['Line'], ['Amount', 'r', 'm']], rows, kpis: [['Revenue', sales], ['Gross Profit', gp], ['Expenses', te], ['Net Profit', np]],
         chart: { type: 'bar', labels: ['Revenue', 'COGS', 'Expenses', 'Net Profit'], series: [{ name: 'Amount', color: '#00a862', values: [sales, cogs, te, Math.max(0, np)] }] } };
     }
@@ -247,7 +249,7 @@ function build(k, a, b) {
       return { cols: [['Product'], ['Alert'], ['In Stock', 'r'], ['Alert Level', 'r'], ['Expiry']], rows };
     }
     case 'movement': {
-      const m = new Map(IX.S.products.filter(p => !p.service).map(p => [p.id, [p.name, num(p.opening), 0, 0, 0, 0]]));
+      const m = new Map(IX.S.products.filter(p => !p.service).map(p => [p.id, [p.name, IX.openingOf(p, IX.branchOn() ? IX.branch() : ''), 0, 0, 0, 0]]));
       for (const d of IX.S.docs) { if (!live(d) || !inR(d.date)) continue; for (const it of d.items || []) { const o = m.get(it.pid); if (!o) continue; const q = num(it.qty);
         if (d.type === 'bill') o[2] += q; else if (d.type === 'invoice' || d.type === 'receipt') o[3] += q; else if (d.type === 'credit') o[4] += q; else if (d.type === 'preturn') o[2] -= q; } }
       const sm = IX.stockMap(); const rows = [...m.entries()].map(([id, o]) => [o[0], o[1], o[2], o[3], o[4], sm.get(id) || 0]);
