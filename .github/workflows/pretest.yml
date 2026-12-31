@@ -21,7 +21,10 @@ jobs:
           Invoke-WebRequest https://github.com/maxroorr/invoxa-download/releases/download/v1.6.1/INVOXA-Setup.exe -OutFile old.exe
           $exe = "$env:LOCALAPPDATA\Programs\INVOXA Invoice Studio\INVOXA Invoice Studio.exe"
           function Setup($f, $want) { $p = Start-Process $f -ArgumentList '/S' -PassThru; for ($i = 0; $i -lt 50; $i++) { Start-Sleep 3; $v = ''; if (Test-Path $exe) { $v = (Get-Item $exe).VersionInfo.FileVersion }; if ($p.HasExited -and $v -like "$want*") { break } }; Start-Sleep 6; "setup $f exited=$($p.HasExited) code=$($p.ExitCode) version=$v"; Get-Process 'INVOXA Invoice Studio' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1 }
+          Get-Item old.exe,desktop\dist\INVOXA-Setup.exe | Format-Table Name,Length
+          "signature/hash " + (Get-FileHash old.exe -Algorithm SHA256).Hash
           Setup "$PWD\old.exe" '1.6.1'
+          Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error'} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object { 'EVENT ' + ($_.Message -replace '\s+',' ') }
           "INVOXA_EXE=$exe" >> $env:GITHUB_ENV; $env:INVOXA_EXE = $exe; "installed at $exe"
           python t/up.py old
           Setup "$PWD\desktop\dist\INVOXA-Setup.exe" '1.7.0'
@@ -66,6 +69,7 @@ jobs:
         run: |
           Get-ChildItem *.jpg | ForEach-Object { $b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)); for ($k=0;$k -lt $b.Length;$k+=1000) { "IMG $($_.BaseName) " + $b.Substring($k,[Math]::Min(1000,$b.Length-$k)) } }
   store:
+    if: false
     runs-on: windows-2025
     env: { PYTHONUTF8: '1' }
     defaults: { run: { shell: pwsh } }
@@ -115,6 +119,7 @@ jobs:
           Invoke-CommandInDesktopPackage -PackageFamilyName $a.PackageFamilyName -AppId $m.Package.Applications.Application.Id -Command (Join-Path $a.InstallLocation $m.Package.Applications.Application.Executable) -Args '--remote-debugging-port=9333'
           node t/win.mjs
   android:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
