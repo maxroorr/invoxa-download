@@ -32,7 +32,7 @@ try:
         W(2500); inv=glob.glob(docs+'/PDF Copies/Invoices/*/*.pdf'); ck('automatic PDF copy',len(inv)>=1 and os.path.getsize(inv[0])>20000); pg.click('.drawer [data-a=pdf]'); W(2500)
         for kind,sel in (('receipt printer','thermal'),('A4 printer','print')):
             pr=os.environ['PR_T' if sel=='thermal' else 'PR_A']; J(f"IX.saveSettings({{printers:{{...IX.S.settings.printers,thermal:'TestThermal',a4:'TestA4',thermalMode:'escpos',silentA4:true}}}})")
-            pg.click(f'.drawer [data-a={sel}]'); W(9000); ck('prints on '+kind,os.path.exists(pr) and os.path.getsize(pr)>3000)
+            W(600); pg.click('.drawer [data-a=dprint]' if sel=='thermal' else '.drawer [data-a=print]'); W(9000); ck('prints on '+kind,os.path.exists(pr) and os.path.getsize(pr)>3000)
         b=open(os.environ['PR_T'],'rb').read() if os.path.exists(os.environ['PR_T']) else b''; ck('receipt data has picture and cut',(b'\x1dv0' in b,b'\x1dV' in b),(True,True))
     close(pg)
     # quotation -> invoice
