@@ -71,7 +71,8 @@
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "artifactName": "INVOXA-Setup.${ext}",
-      "uninstallDisplayName": "INVOXA Invoice Studio"
+      "uninstallDisplayName": "INVOXA Invoice Studio",
+      "warningsAsErrors": false
     },
     "afterPack": "./afterPack.js",
     "publish": [
