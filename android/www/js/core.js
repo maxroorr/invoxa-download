@@ -395,7 +395,7 @@ IX.damagedMap = () => IX.memo('damaged', () => { const m = new Map(); const add 
   for (const d of IX.S.docs) { if (d.void || d.status === 'draft') continue; if (d.type === 'credit') for (const it of d.items || []) if (it.pid && it.damaged) add(it.pid, it.qty); for (const c of d.claims || []) if (c.kind === 'replace' && c.damaged && c.pid) add(c.pid, c.qty); }
   for (const c of IX.S.supclaims) if (c.from === 'damaged' && c.pid) add(c.pid, -num(c.qty));
   return m; });
-IX.party = (doc) => (DOC_TYPES[doc.type]?.sale ? IX.get('customers', doc.partyId) : IX.get('suppliers', doc.partyId)) || doc.partySnap || { name: 'Walk-In Customer' };
+IX.party = (doc) => (DOC_TYPES[doc.type]?.sale ? IX.get('customers', doc.partyId) : IX.get('suppliers', doc.partyId)) || doc.partySnap || { name: DOC_TYPES[doc.type]?.sale ? 'Walk-In Customer' : 'No Supplier' };
 
 /* ---------- sound fx (Web Audio, tiny synth) ---------- */
 let actx = null;

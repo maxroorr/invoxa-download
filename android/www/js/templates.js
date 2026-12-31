@@ -41,7 +41,8 @@ const css = `
 .paper .notes{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:26px;font-size:11.5px;color:#4a545e;white-space:pre-line}
 .paper .bank{background:#f6f8f9;border-radius:10px;padding:12px 14px;font-size:11.5px}
 .paper .foot{position:absolute;left:0;right:0;bottom:0;padding:14px 48px;font-size:10.5px;color:#8a939d;display:flex;justify-content:space-between;border-top:1px solid #eef1f3;background:#fff}
-.paper .stamp{position:absolute;top:210px;right:60px;transform:rotate(-14deg);border:4px solid var(--a);color:var(--a);font:800 34px 'Space Grotesk',Arial;padding:4px 18px;border-radius:12px;opacity:.85;letter-spacing:.1em}
+.paper .stamp{position:absolute;top:208px;left:300px;transform:rotate(-9deg);border:3px solid var(--a);color:var(--a);font:800 24px 'Space Grotesk',Arial;padding:3px 14px;border-radius:9px;opacity:.85;letter-spacing:.1em}
+.paper.t-corporate .stamp{top:330px}
 .paper .stamp.od{border-color:#e5482c;color:#e5482c}
 .paper .sig{margin-top:30px;text-align:right}
 .paper .sig img{max-height:56px;max-width:180px}
@@ -195,7 +196,7 @@ function extras(doc, c) {
 }
 function stamp(doc) {
   const s = IX.S.settings; if (!s.show.paidStamp) return ''; const st = IX.status(doc);
-  if (st === 'paid' && IX.DOC_TYPES[doc.type].pay) return `<div class="stamp">PAID</div>`;
+  if (st === 'paid' && IX.DOC_TYPES[doc.type].pay && IX.calc(doc).total > 0) return `<div class="stamp">PAID</div>`;
   if (st === 'overdue') return `<div class="stamp od">OVERDUE</div>`;
   if (st === 'void') return `<div class="stamp od">VOID</div>`;
   if (st === 'draft') return `<div class="stamp od" style="opacity:.35">DRAFT</div>`;

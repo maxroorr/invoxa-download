@@ -59,7 +59,7 @@ IX.route('dashboard', v => {
   <div class="dash-h">
     <div><div class="dim" style="font-size:13px;font-weight:600">${greet}${firstName ? ', ' + esc(firstName) : ''} · ${esc(IX.fmtD(t, 'DD MMM YYYY'))}</div><h1 style="margin-top:4px">Business Overview</h1></div>
     <div class="row"><div class="seg" id="perSeg">${Object.entries(PERIODS).map(([k, [l]]) => `<button data-per="${k}" class="${k === per ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <button class="btn primary" data-act="new-invoice"><svg class="i"><use href="#i-plus"/></svg><span>New Invoice</span></button></div>
+    </div>
   </div>
   ${setupLeft && !s.hideSetup ? `<div class="welcome"><div><h2>${fresh ? 'Welcome To INVOXA — Let’s Set Up Your Desk' : 'Finish Setting Up Your Desk'}</h2><p>Everything Works Offline And Is Saved On This Device. Complete These Steps To Send Your First Invoice.</p>
     <div class="steps">${setup.map(([l, done, r]) => `<a class="step ${done ? 'done' : ''}" href="#${r}"><i></i>${l}</a>`).join('')}</div></div>

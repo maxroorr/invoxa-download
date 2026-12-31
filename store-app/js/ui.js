@@ -3,7 +3,7 @@
 const IX = window.IX; const { $, $$, esc } = IX;
 
 /* ---------- stacked tables label their cells on phones ---------- */
-IX.labelStack = (root = document) => { for (const t of root.querySelectorAll ? root.querySelectorAll('table.stack') : []) { const hs = t.rows[0]; if (!hs) continue; const heads = []; for (const c of hs.cells) for (let k = 0; k < c.colSpan; k++) heads.push(c.textContent);
+IX.labelStack = (root = document) => { for (const t of root.querySelectorAll ? root.querySelectorAll('table.stack') : []) { const hs = t.rows[0]; if (!hs) continue; const heads = []; for (const c of hs.cells) for (let k = 0; k < c.colSpan; k++) heads.push([...c.childNodes].filter(n => !(n.classList && n.classList.contains('sa'))).map(n => n.textContent).join(''));
   for (const r of t.tBodies[0] ? t.tBodies[0].rows : []) { let i = 0; for (const c of r.cells) { if (c.dataset.l === undefined) c.dataset.l = heads[i] || ''; i += c.colSpan; } } } };
 { let pend = false, roots = new Set(); new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) roots.add(n); if (pend) return; pend = true;
   requestAnimationFrame(() => { pend = false; const r = [...roots]; roots.clear(); for (const n of r) { if (n.isConnected) IX.labelStack(n.matches && n.matches('table.stack') ? n.parentNode : n); } }); }).observe(document.documentElement, { childList: true, subtree: true }); }
@@ -37,7 +37,8 @@ IX.modal = ({ title, body, foot, size = '', onClose, cls = '' }) => {
   document.addEventListener('keydown', key);
   $('#modalRoot').appendChild(bg);
   const m = bg.querySelector('.modal'); m.close = close;
-  setTimeout(() => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test(m.contains(document.activeElement) ? document.activeElement.tagName : '')) m.querySelector('input:not([type=hidden]),select,textarea')?.focus(); }, 60);
+  /* on a phone the keyboard would cover the form at once, so there the person taps the box he wants */
+  if (!matchMedia('(pointer:coarse)').matches) setTimeout(() => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test(m.contains(document.activeElement) ? document.activeElement.tagName : '')) m.querySelector('input:not([type=hidden]),select,textarea')?.focus(); }, 60);
   return m;
 };
 IX.confirm = (title, text, okLabel = 'Confirm', danger = true) => new Promise(res => {
@@ -127,6 +128,7 @@ IX.spark = (values, color = '#00a862') => {
 };
 
 /* ---------- autocomplete ---------- */
+let tabAt = 0; document.addEventListener('keydown', e => { if (e.key === 'Tab') tabAt = Date.now(); }, true);
 IX.autocomplete = (input, source, onPick, opt = {}) => {
   const wrap = input.parentElement; wrap.classList.add('ac'); let list = null, idx = 0, items = [];
   const close = () => { list && list.remove(); list = null; };
@@ -140,7 +142,9 @@ IX.autocomplete = (input, source, onPick, opt = {}) => {
     wrap.appendChild(list);
   };
   input.addEventListener('input', () => { idx = 0; open(); });
-  input.addEventListener('focus', () => { idx = 0; open(); });
+  /* the list opens when the person comes to the box, not when the window puts the cursor there by itself */
+  let mine = 0; input.addEventListener('pointerdown', () => { mine = Date.now(); if (document.activeElement === input && !list) { idx = 0; open(); } });
+  input.addEventListener('focus', () => { if (Date.now() - Math.max(mine, tabAt) < 700) { idx = 0; open(); } });
   input.addEventListener('blur', () => setTimeout(close, 120));
   input.addEventListener('keydown', e => {
     if (!list) return;
@@ -280,7 +284,7 @@ IX.selectable = (v, cfg) => {
   const inject = () => {
     const tbl = $('table', host);
     if (tbl && !$('.sel-all', tbl)) { const hr = $('thead tr', tbl); if (hr) { const th = document.createElement('th'); th.className = 'sel-all'; th.innerHTML = '<input type="checkbox" aria-label="Select All">'; hr.prepend(th); }
-      for (const r of $$('tbody tr[data-id]', tbl)) { const td = document.createElement('td'); td.className = 'sel-cb'; td.dataset.l = 'Select'; td.innerHTML = '<input type="checkbox" aria-label="Select">'; r.prepend(td); } }
+      for (const r of $$('tbody tr[data-id]', tbl)) { const td = document.createElement('td'); td.className = 'sel-cb'; td.dataset.l = 'Select'; td.innerHTML = '<input type="checkbox" aria-label="Select">'; r.prepend(td); } for (const r of $$('tfoot tr', tbl)) if (!r._sel && r.cells[0]) { r._sel = 1; r.cells[0].colSpan++; } }
     for (const c of $$('.pcard[data-id]', host)) if (!$('.sel-cb', c)) { const s = document.createElement('label'); s.className = 'sel-cb pc'; s.innerHTML = '<input type="checkbox" aria-label="Select">'; c.prepend(s); }
     for (const id of [...sel]) if (!IX.get(cfg.kind, id)) sel.delete(id);
     paint();

@@ -6,7 +6,7 @@ try:
   with sync_playwright() as p:
     pg=h.page(p,shot='a-signin.jpg'); J=pg.evaluate; W=pg.wait_for_timeout
     go=lambda r:(J(f"IX.go('{r}')"),W(250)); docs=os.path.expanduser('~/Documents/INVOXA')
-    if WIN: ck('version',J("native.info().then(i=>i.version)"),'1.8.0')
+    if WIN: ck('version',J("native.info().then(i=>i.version)"),'1.8.1')
     # first run
     J("document.querySelectorAll('.modal-bg').forEach(x=>x.remove());IX.onboard()"); pg.fill('#obn','Test Shop'); pg.fill('#obp','0300 1112223'); pg.fill('#obcity','Dadu'); pg.uncheck('#obs'); pg.click('[data-go]'); W(300)
     ck('first setup saved',J("[IX.S.settings.company.name,IX.S.settings.company.city,IX.S.docs.length]"),['Test Shop','Dadu',0])
@@ -46,7 +46,7 @@ try:
     pg.fill('#pt','10000'); W(100); ck('change shown','3,200' in pg.inner_text('#psum'),True); pg.click('#pgo'); W(700); ck('POS saved box',pg.locator('.modal-h h3').last.inner_text(),'Sales Receipt Saved' if 'Sales Receipt' in J("IX.DOC_TYPES.receipt.label") else J("IX.DOC_TYPES.receipt.label")+' Saved'); h.shot(pg,'e-pos.jpg'); pg.click('[data-w=new]'); W(200); ck('POS stock',st(),[24,3])
     # expense, stock count, credit note, edit, void, duplicate
     go('expenses'); pg.click('.page-h #add'); pg.fill('.modal [data-k=amount]','1500'); pg.fill('.modal [data-k=payee]','Rent'); pg.click('.modal [data-ok]'); W(300); ck('expense',J("IX.S.expenses.map(e=>e.amount)"),[1500])
-    go('products'); pg.click('#adj'); pg.fill('#sn','30'); pg.click('.modal [data-ok]'); W(300); ck('stock count',st()[0],30)
+    go('products'); pg.click('.page-h .more-b'); pg.click('#adj'); pg.fill('#sn','30'); pg.click('.modal [data-ok]'); W(300); ck('stock count',st()[0],30)
     J("IX.viewDoc(IX.S.docs[2].id)"); W(300); pg.click('.drawer [data-a=void]'); pg.click('.modal [data-yes]'); W(300); ck('void puts stock back',st()[0],32); pg.click('.drawer [data-a=unvoid]'); W(200); ck('restore',st()[0],30); pg.click('.drawer [data-a=dup]'); W(400); pg.click('.modal-f [data-a=draft]'); W(400); close(pg); ck('draft copy',J("IX.S.docs.at(-1).status"),'draft')
     # list search, filter, quick menu
     go('invoices'); pg.fill('#q','ayesha'); W(300); ck('search',pg.locator('#lst tbody tr').count()>=1); pg.fill('#q',''); W(250); pg.click('#fseg [data-k=draft]'); W(200); ck('draft filter',pg.locator('#lst tbody tr').count(),1); pg.click('#fseg [data-k=all]'); W(200); ck('WhatsApp button on every row',pg.locator('[data-wa]').count(),pg.locator('#lst tbody tr').count()); h.shot(pg,'f-list.jpg'); pg.locator('[data-quick]').first.click(); W(150); ck('menu has WhatsApp','Send On WhatsApp' in pg.inner_text('.modal')); close(pg)

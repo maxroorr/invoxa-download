@@ -8,11 +8,11 @@ function docList(v, types, opt) {
   let filter = opt.filter || 'all', q = '', range = 'all', limit = 120; let sort = (IX.S.settings.listSort || 'date:desc');
   v.innerHTML = `<div class="page-h"><div><h1>${esc(opt.title)}</h1><p>${esc(opt.sub)}</p></div>
     <div class="row">${opt.buttons}</div></div>
-    <div class="row" style="margin-bottom:14px"><div class="seg" id="fseg"></div><div class="grow"></div>
+    <div class="seg" id="fseg" style="margin-bottom:12px"></div>
+    <div class="row flt" style="margin-bottom:14px"><div class="search-in grow"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Number, Customer…" aria-label="Search"></div>
       <select class="in sm" id="rng" style="width:auto"><option value="all">All Time</option><option value="month">This Month</option><option value="lastmonth">Last Month</option><option value="quarter">This Quarter</option><option value="year">This Year</option></select>
       <select class="in sm" id="srt" style="width:auto" aria-label="Sort">${[['date:desc', 'Newest First'], ['date:asc', 'Oldest First'], ['total:desc', 'Amount: High To Low'], ['total:asc', 'Amount: Low To High'], ['due:asc', 'Due Date: Soonest'], ['bal:desc', 'Balance: Highest'], ['party:asc', 'Name: A To Z'], ['party:desc', 'Name: Z To A'], ['num:desc', 'Number: Descending'], ['num:asc', 'Number: Ascending']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
-      <div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Number, Customer…"></div>
-      <button class="btn sm" id="csv"><svg class="i"><use href="#i-pdf"/></svg>Export CSV</button></div>
+      <button class="btn sm" id="csv" aria-label="Export CSV"><svg class="i"><use href="#i-pdf"/></svg><span>Export CSV</span></button></div>
     <div id="sum" class="grid g4" style="margin-bottom:14px"></div><div id="lst"></div>`;
   const segs = opt.segs;
   const seg = $('#fseg', v); seg.innerHTML = segs.map(([k, l]) => `<button data-k="${k}" class="${k === filter ? 'on' : ''}">${l}</button>`).join('');
@@ -37,7 +37,7 @@ function docList(v, types, opt) {
     const tot = all.reduce((a, d) => a + IX.calc(d).total * (d.type === 'credit' ? -1 : 1), 0);
     const paid = all.reduce((a, d) => a + IX.calc(d).paid * (d.type === 'credit' ? -1 : 1), 0);
     const od = all.filter(d => IX.status(d) === 'overdue').reduce((a, d) => a + IX.calc(d).due, 0);
-    $('#sum', v).innerHTML = [[opt.kpi || 'Total Value', tot, 'doc'], ['Collected', paid, 'check'], ['Outstanding', tot - paid, 'wallet'], ['Overdue', od, 'bell']].map(([l, n, ic], i) =>
+    const by = (...k) => all.filter(d => k.includes(IX.status(d))).reduce((a, d) => a + IX.calc(d).total, 0); $('#sum', v).innerHTML = (types.includes('quote') ? [['Quoted Value', tot, 'doc'], ['Waiting For Answer', by('open', 'sent'), 'clock'], ['Accepted', by('accepted', 'converted'), 'check'], ['Declined', by('declined'), 'x']] : [[opt.kpi || 'Total Value', tot, 'doc'], [types.includes('bill') ? 'Paid To Suppliers' : 'Collected', paid, 'check'], [types.includes('bill') ? 'Left To Pay' : 'Outstanding', tot - paid, 'wallet'], ['Overdue', od, 'bell']]).map(([l, n, ic], i) =>
       `<div class="card kpi tilt ${i === 3 ? 'coral' : ''}"><div class="lbl"><span class="dot"><svg class="i" style="width:16px"><use href="#i-${ic}"/></svg></span>${l}</div><div class="val money" data-count="${n}">${esc(IX.money(n))}</div></div>`).join('');
     IX.countUp($('#sum', v));
     $('#lst', v).innerHTML = list.length ? `<div class="tbl-wrap"><table class="tbl stack"><thead><tr>${[['num', 'Number'], ['party', opt.party || 'Customer'], ['date', 'Date'], ['due', 'Due'], ['', 'Status'], ['total', 'Total', 'r'], ['bal', 'Balance', 'r']].map(([k, l, c]) => { const [sk, sd] = sort.split(':'); return k ? `<th class="sortable ${c || ''} ${sk === k ? 'on' : ''}" data-sort="${k}">${esc(l)}<span class="sa">${sk === k ? (sd === 'asc' ? '▲' : '▼') : '↕'}</span></th>` : `<th>${esc(l)}</th>`; }).join('')}<th></th></tr></thead><tbody>
@@ -142,7 +142,7 @@ function openEditor(doc, isNew) {
       </div>
 
       <div class="card ed-sec"><h4><svg class="i"><use href="#i-box"/></svg>Items<span class="grow"></span>
-        <span class="search-in" style="width:220px"><svg class="i"><use href="#i-scan"/></svg><input class="in sm" id="eScan" placeholder="Scan Barcode / SKU + Enter"></span></h4>
+        <span class="search-in" style="width:220px"><svg class="i"><use href="#i-scan"/></svg><input class="in sm" id="eScan" placeholder="Scan Or Type Code"></span></h4>
         <div class="items-h"><span>Item</span><span>Qty</span><span>Price</span><span class="disc">Disc %</span><span class="tax">Tax</span><span></span></div>
         <div class="items" id="eItems"></div>
         <div class="row" style="margin-top:10px"><button class="btn sm" id="eAdd"><svg class="i"><use href="#i-plus"/></svg>Add Item</button><button class="btn sm ghost" id="eAddMany">Add From Products</button>${IX.feat('bundles') && IX.S.bundles.some(b => b.active !== false) ? '<button class="btn sm ghost" id="eBun">Add Bundle</button>' : ''}</div>
@@ -201,7 +201,7 @@ function openEditor(doc, isNew) {
   /* party */
   const partyKind = () => t().sale ? 'customers' : 'suppliers';
   const setParty = (p) => { doc.partyId = p ? p.id : ''; doc.partySnap = p ? { name: p.name, company: p.company, address: p.address, city: p.city, phone: p.phone, email: p.email, taxNo: p.taxNo } : null;
-    E('eParty').value = p ? p.name : ''; E('ePartyBox').innerHTML = p ? esc([p.company, p.address, p.city, p.phone, p.email].filter(Boolean).join(' · ')) + (p.balance ? '' : '') : '<span class="dim">Walk-In / No Customer Selected</span>';
+    E('eParty').value = p ? p.name : ''; E('ePartyBox').innerHTML = p ? esc([p.company, p.address, p.city, p.phone, p.email].filter(Boolean).join(' · ')) + (p.balance ? '' : '') : `<span class="dim">${IX.DOC_TYPES[doc.type].sale ? 'Walk-In Customer' : 'No Supplier Chosen'}</span>`;
     if (p && doc.type !== 'receipt' && p.terms !== undefined && p.terms !== '' && isNew) { doc.termsDays = +p.terms; E('eTerms').value = String(p.terms); doc.due = IX.addDays(doc.date, +p.terms); E('eDue').value = doc.due; }
     upd(); };
   IX.autocomplete(E('eParty'), q => IX.S[partyKind()].filter(c => !q || (c.name + ' ' + (c.company || '') + ' ' + (c.phone || '')).toLowerCase().includes(q)).map(c => ({ label: c.name, hint: c.phone || c.company || '', c })),
@@ -368,7 +368,7 @@ function openEditor(doc, isNew) {
 
   // init
   syncType(); drawFees(); drawCF(); drawItems();
-  const p0 = doc.partyId ? IX.get(partyKind(), doc.partyId) : null; if (p0) { E('eParty').value = p0.name; E('ePartyBox').textContent = [p0.company, p0.address, p0.phone, p0.email].filter(Boolean).join(' · '); } else E('ePartyBox').innerHTML = '<span class="dim">Walk-In / No Customer Selected</span>';
+  const p0 = doc.partyId ? IX.get(partyKind(), doc.partyId) : null; if (p0) { E('eParty').value = p0.name; E('ePartyBox').textContent = [p0.company, p0.address, p0.phone, p0.email].filter(Boolean).join(' · '); } else E('ePartyBox').innerHTML = `<span class="dim">${IX.DOC_TYPES[doc.type].sale ? 'Walk-In Customer' : 'No Supplier Chosen'}</span>`;
   if (pmode === 'thermal') setMode('thermal'); else upd();
 }
 function thumb(k, a) {
@@ -420,8 +420,8 @@ IX.viewDoc = (id) => {
           ${t.pay ? `<div class="meter" style="height:8px;margin-top:12px"><i style="width:${c.total ? Math.min(100, c.paid / c.total * 100) : 0}%"></i></div>` : ''}</div>
         <div class="card"><h3 style="margin-bottom:10px">Print & Share</h3><div style="display:grid;gap:8px">
           <button class="btn primary" data-a="dprint"><svg class="i"><use href="#i-print"/></svg>Print (${IX.defaultPrintKind() === 'thermal' ? 'Thermal' : 'A4'})</button>
-          <button class="btn" data-a="print"><svg class="i"><use href="#i-print"/></svg>Print A4</button>
-          <button class="btn" data-a="thermal"><svg class="i"><use href="#i-receipt"/></svg>Print Thermal (${IX.thermalWidthMM()}mm)</button>
+          ${IX.defaultPrintKind() === 'thermal' ? '<button class="btn" data-a="print"><svg class="i"><use href="#i-print"/></svg>Print A4</button>' : ''}
+          ${IX.defaultPrintKind() === 'thermal' ? '' : `<button class="btn" data-a="thermal"><svg class="i"><use href="#i-receipt"/></svg>Print Thermal (${IX.thermalWidthMM()}mm)</button>`}
           <button class="btn" data-a="pdf"><svg class="i"><use href="#i-pdf"/></svg>Download PDF</button>
           <button class="btn" data-a="tpdf"><svg class="i"><use href="#i-pdf"/></svg>Thermal PDF</button>
           <button class="btn" data-a="packing">Packing Slip PDF</button>
@@ -454,7 +454,7 @@ IX.viewDoc = (id) => {
   };
   dr.addEventListener('click', async e => {
     const dp = e.target.closest('[data-delpay]'); const d = IX.get('docs', id);
-    if (dp) { const px = d.payments.find(x => x.id === dp.dataset.delpay); if (px && (px.used || px.cn || px.for)) { IX.toast('This Belongs To An Exchange Or A Return. Cancel That Instead.', 'err'); return; } if (px && px.chq) { IX.toast('This Payment Came From A Cheque. Change It On The Cheques Page.', 'err'); return; } if (await IX.ownerOK('delete') && await IX.confirm('Remove Payment?', 'This payment will be removed from the document.', 'Remove')) { d.payments = d.payments.filter(x => x.id !== dp.dataset.delpay); IX.save('docs', d); } return; }
+    if (dp) { const px = d.payments.find(x => x.id === dp.dataset.delpay); if (px && (px.used || px.cn || px.for)) { IX.toast('This Belongs To An Exchange Or A Return. Cancel That Instead.', 'err'); return; } if (px && px.chq) { IX.toast('This Payment Came From A Cheque. Change It On The Cheques Page.', 'err'); return; } if (await IX.ownerOK('delete') && await IX.confirm('Remove Payment?', 'This Payment Will Be Removed From The Document.', 'Remove')) { d.payments = d.payments.filter(x => x.id !== dp.dataset.delpay); IX.save('docs', d); } return; }
     const dc = e.target.closest('[data-delclaim]'); if (dc) { if (await IX.ownerOK('delete')) await IX.removeClaim(id, dc.dataset.delclaim); return; }
     const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
     if (a === 'close') close();
@@ -478,7 +478,7 @@ IX.viewDoc = (id) => {
     else if (a === 'accept' || a === 'decline') { d.status = a === 'accept' ? 'accepted' : 'declined'; IX.save('docs', d); IX.toast('Status Updated'); }
     else if (a === 'fbr') IX.fbrSend(id);
     else if (a === 'finalize') { d.status = 'sent'; IX.save('docs', d); IX.saveTrade(d); }
-    else if (a === 'void') { if (IX.fbrLocked(d)) return; if (await IX.ownerOK('delete') && IX.mayDrop(d) && await IX.confirm('Void This Document?', 'It stays in your records but no longer counts in totals or stock.' + (d.tradeIn && d.tradeIn.usedId ? ' The Old Phone Goes Back To The Customer.' : ''), 'Void')) { IX.undoReturn(d); IX.undoTrade(d); IX.undoJob(d); d.void = true; IX.save('docs', d); } }
+    else if (a === 'void') { if (IX.fbrLocked(d)) return; if (await IX.ownerOK('delete') && IX.mayDrop(d) && await IX.confirm('Void This Document?', 'It Stays In Your Records But No Longer Counts In Totals Or Stock.' + (d.tradeIn && d.tradeIn.usedId ? ' The Old Phone Goes Back To The Customer.' : ''), 'Void')) { IX.undoReturn(d); IX.undoTrade(d); IX.undoJob(d); d.void = true; IX.save('docs', d); } }
     else if (a === 'unvoid') { if (!await IX.ownerOK('delete')) return; d.void = false; IX.relinkJob(d); IX.save('docs', d); }
     else if (a === 'del') { if (IX.fbrLocked(d)) return; if (await IX.ownerOK('delete') && IX.mayDrop(d) && await IX.confirm('Delete Permanently?', `${t.label} ${d.number} will be deleted. This cannot be undone — consider Void instead.`, 'Delete')) { IX.undoReturn(d); IX.undoTrade(d); IX.undoJob(d); IX.remove('docs', id); close(); IX.toast('Deleted'); } }
   });
@@ -620,6 +620,7 @@ IX.route('pos', v => {
   pq.onkeydown = e => { if (e.key !== 'Enter') return; const code = pq.value.trim().toLowerCase(); { const r = IX.feat('imei') && code && IX.serials().get(IX.imeiKey(code)); const rp = r && r.known && IX.get('products', r.pid); if (rp) { add(rp, code); pq.value = ''; q = ''; grid(); return; } }
     const fc = IX.findCode(code); const p = fc ? fc.p : (IX.S.products.filter(x => x.name.toLowerCase().includes(code)).length === 1 ? IX.S.products.find(x => x.name.toLowerCase().includes(code)) : null);
     if (p) { add(p, '', fc && fc.u); pq.value = ''; q = ''; grid(); } else IX.toast('No Exact Match — Tap The Product Instead.', 'err'); };
+  if (window.IntersectionObserver) new IntersectionObserver(e => { const b = v.querySelector('#posBar'); b && b.classList.toggle('seen', e[0].isIntersecting && e[0].boundingClientRect.top < innerHeight * .45); }, { threshold: [0, .1, .25, .5, .75, 1] }).observe(v.querySelector('#posCart'));
   v.querySelector('#posBar').onclick = () => v.querySelector('#posCart').scrollIntoView({ behavior: 'smooth', block: 'start' });
   IX.lineBoxEvents(v.querySelector('#pcart'), i => cart[i], drawCart, () => 'receipt'); IX.camButton(pq);
   const heldN = () => { const b = v.querySelector('#pHeld'); if (b) { const n = IX.S.held.length; b.hidden = !n; b.textContent = `On Hold (${n})`; } }; heldN();
