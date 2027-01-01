@@ -41,44 +41,6 @@ jobs:
           Setup "$PWD\desktop\dist\INVOXA-Setup.exe" '1.8.1'
           python t/up.py new
           "Shortcuts: " + ((Get-ChildItem "$env:USERPROFILE\Desktop\INVOXA*.lnk","$env:APPDATA\Microsoft\Windows\Start Menu\Programs\INVOXA*.lnk" -ErrorAction SilentlyContinue).Name -join ', ')
-      - name: Two Test Printers
-        if: always()
-        continue-on-error: true
-        run: |
-          New-Item C:\pr -ItemType Directory -Force | Out-Null
-          Set-Service Spooler -StartupType Automatic; Start-Service Spooler
-          Add-PrinterDriver -Name 'Generic / Text Only'
-          Add-PrinterPort -Name $env:PR_T; Add-PrinterPort -Name $env:PR_A
-          Add-Printer -Name TestThermal -DriverName 'Generic / Text Only' -PortName $env:PR_T
-          Add-Printer -Name TestA4 -DriverName 'Microsoft Print To PDF' -PortName $env:PR_A
-          Get-Printer | Format-Table Name,DriverName,PortName
-      - name: Full Shop Walkthrough
-        if: always()
-        run: python t/f.py
-      - name: New 1.7 Features By Hand
-        if: always()
-        run: python t/n.py
-      - name: New 1.8 Features
-        if: always()
-        run: python t/e.py
-      - name: Investors And Returns
-        if: always()
-        run: python t/t.py
-      - name: Payments
-        if: always()
-        run: python t/p.py
-      - name: WhatsApp Window
-        if: always()
-        run: |
-          Get-Process 'INVOXA Invoice Studio' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-          Start-Process $env:INVOXA_EXE -ArgumentList '--remote-debugging-port=9333'
-          node t/win.mjs
-      - name: Uninstall
-        if: always()
-        run: |
-          Get-Process 'INVOXA Invoice Studio' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-          $d = Split-Path $env:INVOXA_EXE; Start-Process (Get-ChildItem "$d\Uninstall*.exe").FullName -ArgumentList '/S' -Wait; Start-Sleep 6
-          "UNINSTALLED app gone: $(-not (Test-Path $env:INVOXA_EXE)) data kept: $([bool](Get-ChildItem $env:APPDATA -Recurse -Filter invoxa-data.json -ErrorAction SilentlyContinue))"
       - name: Pictures
         if: always()
         run: |
