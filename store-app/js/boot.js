@@ -31,8 +31,9 @@ IX.lock = () => locking || (locking = new Promise(res => {
   const kd = e => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') { pin = pin.slice(0, -1); dots(); } else if (e.key === 'Enter' && !(e.target.closest && e.target.closest('#pinForgot,.modal-bg'))) { e.preventDefault(); tryIt(); } };
   document.addEventListener('keydown', kd); dots();
 }));
+IX.memberLock = () => { if (IX.unlocked || !$('#lock').hidden || !IX.lockNeeded() || !(IX.Account && IX.Account.isMember && IX.Account.isMember())) return false; document.querySelectorAll('.modal-bg').forEach(x => x.remove()); IX.lock().then(() => IX.render()); return true; };
 /* the owner proves himself with the INVOXA password, then the PIN is taken off so a new one can be set */
-function forgot(open) { const m = IX.modal({ title: 'Forgot The Owner PIN', body: '<p class="muted" style="margin-top:0">Type The Password Of The INVOXA Account That Owns This Business. The Internet Is Needed.</p><div class="f"><label for="fgP">Password</label><input class="in" id="fgP" type="password" autocomplete="current-password"></div><p class="err" id="fgE" role="alert"></p>', foot: '<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>Open INVOXA</button>' }); m.querySelector('[data-c]').onclick = () => m.close();
+function forgot(open) { const m = IX.modal({ cls: 'on-lock', title: 'Forgot The Owner PIN', body: '<p class="muted" style="margin-top:0">Type The Password Of The INVOXA Account That Owns This Business. The Internet Is Needed.</p><div class="f"><label for="fgP">Password</label><input class="in" id="fgP" type="password" autocomplete="current-password"></div><p class="err" id="fgE" role="alert"></p>', foot: '<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>Open INVOXA</button>' }); m.querySelector('[data-c]').onclick = () => m.close();
   m.querySelector('[data-ok]').onclick = async e => { const b = e.target; b.disabled = true; try { await IX.Account.api('/api/auth/check', { method: 'POST', body: { org: IX.Account.orgKey(), password: m.querySelector('#fgP').value }, noAuthReset: true }); const s = IX.S.settings; s.pinHash = ''; s.ownerPin = ''; IX.save('settings', s, true); m.close(); IX.signInOwner(); open(); IX.toast('The Old PIN Is Removed. Set A New One In Settings, Security.'); } catch (x) { m.querySelector('#fgE').textContent = x.message; } b.disabled = false; }; }
 
 /* app icon for the desktop app (drawn, 256px) */
@@ -103,7 +104,7 @@ function wire() {
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-act]'); if (!a) return;
     const k = a.dataset.act;
-    if (!IX.can('bills')) return IX.toast('You Can Not Make Bills.', 'err'); if (k === 'new-invoice') IX.newDoc('invoice'); else if (k === 'new-quote') IX.newDoc('quote'); else if (k === 'new-expense') IX.editExpense(); else if (k === 'new-receipt') IX.newDoc('receipt');
+    if (k === 'new-product') return IX.editProduct(); if (k === 'new-expense' && IX.canGo('expenses')) return IX.editExpense(); if (!IX.can('bills')) return IX.toast('You Can Not Make Bills.', 'err'); if (k === 'new-invoice') IX.newDoc('invoice'); else if (k === 'new-quote') IX.newDoc('quote'); else if (k === 'new-expense') IX.editExpense(); else if (k === 'new-receipt') IX.newDoc('receipt');
   });
   $('#searchBtn').onclick = () => IX.palette();
   $('#bellBtn').onclick = () => IX.alertsPanel();
@@ -129,7 +130,7 @@ function wire() {
     if (!typing && e.key === '/' && !document.querySelector('.modal-bg')) { e.preventDefault(); IX.palette(); }
   });
   window.addEventListener('hashchange', IX.render);
-  IX.Store.onChange(k => { if (['staff', 'sync', 'all', 'branches'].includes(k)) { if (IX.me === null && document.documentElement.classList.contains('is-staff')) { IX.lock().then(() => IX.render()); return; } IX.paintLock(); IX.paintBranch(); if (k === 'sync') { IX.buildNav(); $$nav(); } } IX.onData && !document.querySelector('.modal-bg .editor') && IX.onData(); IX.updateBadges(); });
+  IX.Store.onChange(k => { if (['staff', 'sync', 'all', 'branches'].includes(k)) { if (IX.me === null && document.documentElement.classList.contains('is-staff')) { IX.lock().then(() => IX.render()); return; } /* a team member's computer never stays open for everything: the PIN is asked as soon as it is known */ if (IX.memberLock()) return; IX.paintLock(); IX.paintBranch(); if (k === 'sync') { IX.buildNav(); $$nav(); } } IX.onData && !document.querySelector('.modal-bg .editor') && IX.onData(); IX.updateBadges(); });
 }
 
 /* boot */

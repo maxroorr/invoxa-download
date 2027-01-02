@@ -6,7 +6,7 @@ try:
   with sync_playwright() as p:
     pg=h.page(p,shot='a-signin.jpg'); J=pg.evaluate; W=pg.wait_for_timeout
     go=lambda r:(J(f"IX.go('{r}')"),W(250)); docs=os.path.expanduser('~/Documents/INVOXA')
-    if WIN: ck('version',J("native.info().then(i=>i.version)"),'1.8.1')
+    if WIN: ck('version',J("native.info().then(i=>i.version)"),'1.8.2')
     # first run
     J("document.querySelectorAll('.modal-bg').forEach(x=>x.remove());IX.onboard()"); pg.fill('#obn','Test Shop'); pg.fill('#obp','0300 1112223'); pg.fill('#obcity','Dadu'); pg.uncheck('#obs'); pg.click('[data-go]'); W(300)
     ck('first setup saved',J("[IX.S.settings.company.name,IX.S.settings.company.city,IX.S.docs.length]"),['Test Shop','Dadu',0])

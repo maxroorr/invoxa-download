@@ -107,7 +107,7 @@ async function backgroundRefresh(skipLicence) {
   try {
     await apiReady;
     try { const pub = await api('/api/public'); A.cfg = pub; A.plans = pub.plans; ST.cfg = pub; if (!ST.pub) ST.pub = pub.publicKey; persist(); showAnnouncement(pub.maintenance ? { id: 'mt-' + pub.maintenance.length, text: pub.maintenance, tone: 'warn' } : pub.announcement); } catch (e) { if (e.offline) { refreshing = false; IX.setSync && IX.setSync('local'); return; } }
-    try { A.me = await api('/api/me'); ST.me = A.me; persist(); if (A.me.user.role === 'admin') addAdminNav(); } catch (e) {}
+    try { A.me = await api('/api/me'); ST.me = A.me; persist(); if (A.me.user.role === 'admin') addAdminNav(); IX.memberLock && IX.memberLock(); } catch (e) {}
     // Store build: keep Microsoft Store subscriptions in step (renewals / cancellations) — at most every 12 hours
     if (window.INVOXA_BUILD?.store && N && N.storeKeys && (!ST.msSync || Date.now() - ST.msSync > 432e5)) { ST.msSync = Date.now(); persist(); try { const r = await storeSync(true); if (r && r.activated) skipLicence = false; } catch (e) {} }
     if (!skipLicence) await recheck();
@@ -471,4 +471,5 @@ Sync.start = () => {
   window.addEventListener('online', () => { Sync.push(); Sync.pull(); });
 };
 A.orgKey = () => ST.org || '';
+A.isMember = () => { const o = ((A.me && A.me.orgs) || []).find(x => x.id === ST.org) || (A.org && A.org.id === ST.org ? A.org : null); return !!o && o.role !== 'owner'; };
 }
