@@ -15,25 +15,39 @@ IX.OPTIN = new Set();
 IX.feat = k => { const v = (IX.S.settings.features || {})[k]; return v === undefined ? !IX.OPTIN.has(k) : v !== false; };
 
 /* ================= STAFF: WHO MAY DO WHAT ================= */
-IX.PERMS = [['bills', 'Make Bills And Quotations', 'Invoices, Quick POS, Installments, Repair Jobs'], ['pay', 'Receive Payments', 'Payments, Day Closing, Load, Cheques, Used Phones'], ['stock', 'See Stock', 'Products And Quantity'], ['price', 'Change Prices Or Give Discount', ''],
-  ['profit', 'See Cost And Profit', 'Hidden On Every Page When Off'], ['investors', 'See Investors', 'Hidden From Menu When Off'], ['delete', 'Delete, Cancel Or Change Saved Bills', 'Owner PIN Is Asked When Off'], ['reports', 'Products, Purchases, Reports And Settings', 'Hidden From Menu When Off']];
-IX.JOBS = { Salesman: ['bills', 'pay', 'stock', 'price'], Cashier: ['bills', 'pay', 'stock'], Technician: ['bills', 'stock'], Manager: ['bills', 'pay', 'stock', 'price', 'profit', 'delete', 'reports'] };
+IX.PERM_GROUPS = [
+  ['Selling', [['bills', 'Make Bills And Quotations', 'Invoices, Quick POS, Installments, Repair Jobs, Customers'], ['price', 'Change Prices On Bills Or Give Discount', ''], ['pay', 'Receive Payments', 'Payments, Day Closing, Load, Cheques, Used Phones'], ['delete', 'Delete, Cancel Or Change Saved Bills', 'Owner PIN Is Asked When Off']]],
+  ['Products And Online Shop', [['stock', 'See Products And Stock', ''], ['products', 'Add And Change Products', 'Names, Pictures, Prices, Categories, Colors, Bundles'], ['count', 'Change Stock Quantity', 'Opening Stock, Stock Count, Branch Transfers'], ['online', 'Online Shop', 'Shop Page, What It Shows, Online Orders']]],
+  ['Buying And Spending', [['buy', 'Purchases And Suppliers', 'Purchase Bills, What To Order, Supplier Claims'], ['spend', 'Expenses', 'Rent, Bills And Other Costs']]],
+  ['Money And Office', [['profit', 'See Cost And Profit', 'Hidden On Every Page When Off'], ['investors', 'See Investors', 'Hidden From Menu When Off'], ['reports', 'Dashboard And Reports', 'Total Sales And Every Report'], ['team', 'Staff, Salaries And Commission', ''], ['settings', 'Settings', 'Company, Printers, Backup']]]];
+IX.PERMS = IX.PERM_GROUPS.flatMap(g => g[1]);
+/* ready positions: what it is for, what it opens, only look */
+IX.JOBS = { Salesman: ['Makes Bills And Gives Discount', ['bills', 'pay', 'stock', 'price']], Cashier: ['Makes Bills And Takes Money', ['bills', 'pay', 'stock']], 'Product Manager': ['Adds And Manages Products And The Online Shop', ['stock', 'products', 'count', 'online']], 'Store Keeper': ['Counts Stock And Buys Goods', ['stock', 'count', 'buy']], Technician: ['Repair Jobs And Bills', ['bills', 'stock']], Manager: ['Everything Except Investors', ['bills', 'pay', 'stock', 'price', 'delete', 'products', 'count', 'online', 'buy', 'spend', 'profit', 'reports', 'team', 'settings']], Accountant: ['Can Only Look At Money And Reports', ['bills', 'pay', 'stock', 'buy', 'spend', 'profit', 'reports', 'team'], true] };
+/* before 1.9 one switch ("reports") opened all of these; people saved then keep what they had */
+const OLD = ['products', 'count', 'online', 'buy', 'spend', 'team', 'settings']; const hasP = (p, k) => p[k] !== undefined ? !!p[k] : OLD.includes(k) ? !!p.reports : false;
+const may = (p, k) => hasP(p, k) || (k === 'stock' && (hasP(p, 'products') || hasP(p, 'count')));
+IX.permsOf = s => Object.fromEntries(IX.PERMS.map(([k]) => [k, may(s.perms || {}, k)]));
 let meId = '';
 Object.defineProperty(IX, 'me', { get: () => (meId ? IX.get('staff', meId) || null : null) });
-IX.can = p => { if (!meId) return true; const m = IX.me; return !!(m && m.active !== false && (m.perms || {})[p]); };
+IX.can = p => { if (!meId) return true; const m = IX.me; return !!(m && m.active !== false && may(m.perms || {}, p)); };
 const NEED = IX.NEED = { dashboard: 'reports', invoices: 'bills', quotes: 'bills', pos: 'bills', recurring: 'bills', returns: 'bills', installments: 'bills', repairs: 'bills', imei: 'bills', customers: 'bills', whatsapp: 'bills', payments: 'pay', closing: 'pay', loads: 'pay', cheques: 'pay', used: 'pay',
-  products: 'stock', categories: 'reports', bundles: 'reports', variants: 'reports', rates: 'reports', branches: 'reports', catalogue: 'reports', investors: 'investors', investor: 'investors', purchases: 'reports', suppliers: 'reports', expenses: 'reports', staff: 'reports', salaries: 'reports', commission: 'reports', reports: 'reports', settings: 'reports', account: 'owner', support: '' };
+  products: 'stock', categories: 'products', bundles: 'products', variants: 'products', rates: 'products', branches: 'count', catalogue: 'online', investors: 'investors', investor: 'investors', purchases: 'buy', suppliers: 'buy', expenses: 'spend', staff: 'team', salaries: 'team', commission: 'team', reports: 'reports', settings: 'settings', account: 'owner', support: '' };
 const FEAT_OF = IX.FEAT_OF = { imei: 'imei', installments: 'installments', repairs: 'repairs', used: 'used', variants: 'variants', bundles: 'bundles', closing: 'closing', loads: 'loads', cheques: 'cheques', staff: 'staff', salaries: 'salaries', commission: 'commission', branches: 'branches', catalogue: 'catalogue', rates: 'rates' };
-IX.canGo = r => { if (FEAT_OF[r] && !IX.feat(FEAT_OF[r])) return false; if (!meId) return true; const n = NEED[r]; return n === 'owner' ? false : !n || IX.can(n); };
-IX.homePage = () => ['dashboard', 'pos', 'invoices', 'products', 'payments', 'support'].find(IX.canGo) || 'support';
+IX.canGo = r => { if (FEAT_OF[r] && !IX.feat(FEAT_OF[r])) return false; if (!meId) return true; const n = NEED[r]; return n === 'owner' ? false : !n || [].concat(n).some(IX.can); };
+IX.homePage = () => ['dashboard', 'pos', 'invoices', 'products', 'payments', 'catalogue', 'online', 'purchases', 'expenses', 'reports', 'staff', 'investors', 'settings', 'support'].find(r => IX.canGo(r)) || 'support';
 /* PINs: the owner's PIN of this device, or the one shared with every device once staff have a PIN */
 const activeStaff = () => IX.feat('staff') ? IX.S.staff.filter(s => s.active !== false && s.pin) : [];
 IX.ownerHashes = () => [IX.S.settings.pinHash, activeStaff().length ? IX.S.settings.ownerPin : ''].filter(Boolean);
 IX.lockNeeded = () => !!(IX.S.settings.pinHash || (IX.S.settings.ownerPin && activeStaff().length));
 IX.isPinUsed = async (pin, exceptId) => { const h = await IX.sha(pin); return IX.S.staff.some(s => s.id !== exceptId && s.pin === h) || [IX.S.settings.pinHash, IX.S.settings.ownerPin].includes(h); };
-IX.signInPin = async pin => { const h = await IX.sha(pin); if (IX.ownerHashes().includes(h)) { meId = ''; IX.applyMe(); return true; } const s = activeStaff().find(x => x.pin === h); if (!s) return false; meId = s.id; IX.markPresent && IX.markPresent(s); IX.applyMe(); return true; };
-IX.signInOwner = () => { meId = ''; IX.applyMe(); };
-IX.applyMe = () => { document.documentElement.classList.toggle('no-profit', !IX.can('profit')); document.documentElement.classList.toggle('is-staff', !!meId); document.documentElement.classList.toggle('no-rep', !IX.can('reports')); document.querySelectorAll('.drawer,.drawer-bg,.modal-bg').forEach(x => x.remove()); IX.buildNav(); IX.paintLock(); };
+IX.signInPin = async pin => { const h = await IX.sha(pin); if (IX.ownerHashes().includes(h)) { meId = ''; IX.unlocked = true; IX.applyMe(); return true; } const s = activeStaff().find(x => x.pin === h); if (!s) return false; meId = s.id; IX.unlocked = true; IX.markPresent && IX.markPresent(s); IX.applyMe(); return true; };
+IX.signInOwner = () => { meId = ''; IX.unlocked = true; IX.applyMe(); };
+IX.applyMe = () => { document.documentElement.classList.toggle('no-profit', !IX.can('profit')); document.documentElement.classList.toggle('is-staff', !!meId); document.documentElement.classList.toggle('no-rep', !IX.can('reports')); document.querySelectorAll('.drawer,.drawer-bg,.modal-bg').forEach(x => x.remove()); const c = document.documentElement.classList; c.toggle('no-products', !IX.can('products')); c.toggle('no-count', !IX.can('count')); IX.buildNav(); IX.paintLock(); IX.paintNew(); };
+/* the big "New" button and the bar at the bottom of a phone follow what this person may do */
+IX.paintNew = () => { const k = IX.can('bills') && !(IX.me && IX.me.view) ? ['new-invoice', 'New Invoice'] : IX.can('products') && !(IX.me && IX.me.view) ? ['new-product', 'New Product'] : IX.can('spend') && !(IX.me && IX.me.view) ? ['new-expense', 'New Expense'] : null;
+  const b = $('.top .new-btn') || $('.new-btn'); if (b) { b.hidden = !k; if (k) { b.dataset.act = k[0]; b.querySelector('span').textContent = k[1]; } } const t = $('#tabbar'); if (!t) return; const n = t.querySelector('.tb-new'); n.hidden = !k; if (k) { n.dataset.act = k[0]; n.setAttribute('aria-label', k[1]); }
+  const all = IX.NAV.flatMap(g => g[1]); const L = ['dashboard', 'invoices', 'pos', 'products', 'online', 'catalogue', 'purchases', 'expenses', 'customers', 'categories', 'staff', 'support'].filter(r => IX.canGo(r) && all.some(x => x[0] === r)).slice(0, 3); const SH = { dashboard: 'Home', pos: 'POS', products: 'Products', online: 'Orders', catalogue: 'Shop', support: 'Help' }; const IC = { pos: 'cart' };
+  $$('a', t).forEach(a => a.remove()); L.forEach((r, i) => { const x = all.find(y => y[0] === r); const a = document.createElement('a'); a.href = '#' + r; a.dataset.tab = r; a.innerHTML = `<svg class="i"><use href="#i-${IC[r] || x[2]}"/></svg><span>${esc(SH[r] || x[1])}</span>`; (i < 2 ? n : $('#tabMore')).before(a); }); };
 IX.paintLock = () => { let b = $('#lockBtn'); const on = IX.lockNeeded(); if (!on) { b && b.remove(); return; }
   if (!b) { b = document.createElement('button'); b.id = 'lockBtn'; b.className = 'btn sm'; b.title = 'Lock Screen'; $('#meBox').before(b); b.onclick = async () => { await IX.lock(); IX.render(); }; }
   b.innerHTML = `<svg class="i"><use href="#i-lock"/></svg><span>${esc(IX.me ? IX.me.name : 'Lock')}</span>`; };
@@ -57,7 +71,7 @@ IX.branch = () => { const m = IX.me; if (m && m.branch && IX.get('branches', m.b
 IX.setBranch = b => { bSel = b; try { localStorage.setItem('invoxa.branch', b); } catch (e) {} IX.bump(); IX.Store.emit('branch'); };
 IX.branchName = id => (IX.get('branches', id || 'main') || {}).name || 'Main Shop';
 /* every new record remembers its branch and who made it */
-IX.stampNew = (kind, o) => { if (['docs', 'jobs', 'loads', 'closings', 'expenses', 'used', 'hr', 'orders', 'builds', 'supclaims', 'rolls', 'appts'].includes(kind)) { if (!o.branch && IX.branchOn()) o.branch = IX.branch() || 'main'; if (!o.by && IX.me) o.by = IX.me.name; } };
+IX.stampNew = (kind, o) => { if (['docs', 'jobs', 'loads', 'closings', 'expenses', 'used', 'hr', 'orders', 'builds', 'supclaims', 'rolls', 'appts'].includes(kind)) { if (!o.branch && IX.branchOn()) o.branch = IX.branch() || 'main'; if (!o.by && IX.me) o.by = IX.me.name; } if (kind === 'products' && !o.by && IX.me) o.by = IX.me.name; };
 
 /* ================= IMEI / SERIAL NUMBERS ================= */
 IX.imeiKey = s => String(s || '').replace(/[\s\-]/g, '').toUpperCase();

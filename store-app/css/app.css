@@ -614,7 +614,7 @@ td .wa-row{color:var(--g2)}
 @media(max-width:760px){.wa-grid{grid-template-columns:minmax(0,1fr)}.wa-r{display:none}}
 
 /* ================= 1.7: phone shop, cash, staff ================= */
-.no-profit .x-profit{display:none!important}.is-staff .page-h .row.own>*{display:none}
+.no-profit .x-profit{display:none!important}.no-products .page-h .row.own>*,.is-view .page-h .row.own>*,.no-products #mc,.no-count #adj{display:none!important}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}.two.w{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
 .grid.auto{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
 .ch{font-size:16px;margin:0 0 12px}.up{color:var(--g2)}.neg{color:var(--coral)}
@@ -680,7 +680,7 @@ td .wa-row{color:var(--g2)}
 
 /* ================= 1.8.1: one tidy look on every screen ================= */
 /* menu: fixed top and bottom, only the list moves; groups open and close */
-#side{overflow:hidden}#nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:0 -6px;padding:0 6px}
+#side{overflow:hidden}#nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px}
 button.nav-h{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;cursor:pointer;text-align:left;padding:12px 10px 7px;border-radius:9px}button.nav-h span{flex:1}button.nav-h .i{width:14px;height:14px;transition:transform .18s cubic-bezier(.2,.8,.2,1)}button.nav-h[aria-expanded=false] .i{transform:rotate(-90deg)}button.nav-h:hover{color:var(--ink)}button.nav-h em{font:600 11px/1 var(--f1);letter-spacing:0;background:var(--coral-s);color:var(--coral);padding:4px 7px;border-radius:20px}button.nav-h em[hidden]{display:none}
 .nav-g{display:grid;gap:1px}.nav-g[hidden]{display:none}.nav-edit{margin:12px 0 8px}
 @media(max-height:820px){.side-foot .made{display:none}}
@@ -768,3 +768,11 @@ button.nav-h{display:flex;align-items:center;gap:8px;width:100%;border:0;backgro
 :root[data-theme=dark] :is(.tb.on,.tb.busy,.wk.on){background:#0b7a4d!important;border-color:#0b7a4d!important;color:#fff}
 .pos-bar.seen{display:none!important}
 @media(max-width:600px){#toasts{bottom:auto;top:calc(8px + env(safe-area-inset-top))}}
+
+/* ================= staff and roles ================= */
+.st2{grid-template-columns:minmax(260px,340px) minmax(0,1fr)}.st2 .li{padding-left:10px;padding-right:10px}.perms{display:grid;gap:18px}.perms section>h4{margin:0 0 2px;font:700 12.5px/1.4 var(--f2);color:var(--g2)}.perm:has(input:disabled){cursor:default}
+@media(min-width:1180px){.st2 .perms{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:32px;align-items:start}}
+.st-tip{display:flex;gap:10px;margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--card3);font-size:13.5px;color:var(--ink2);line-height:1.5}.st-tip .i{flex:none;width:18px;height:18px;margin-top:2px;color:var(--g2)}.st-tip b{color:var(--ink)}
+@media(max-width:860px){.st2{grid-template-columns:minmax(0,1fr)}}
+/* this box opens from the lock screen, so it stands in front of it */
+.modal-bg:has(.on-lock){z-index:9999}#toasts{z-index:10000}

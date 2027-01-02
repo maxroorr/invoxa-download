@@ -238,7 +238,7 @@ IX.saveMany = (kind, objs) => {
   if (IX.readOnly && IX.readOnly(kind)) return objs;
   const arr = IX.S[kind]; const at = new Map(arr.map((x, i) => [x.id, i])); const now = Date.now(); let costs = false;
   for (const obj of objs) {
-    obj.updatedAt = now; if (!obj.id) obj.id = uid(kind[0]) + Math.random().toString(36).slice(2, 5); if (!obj.createdAt) obj.createdAt = now;
+    obj.updatedAt = now; if (!obj.id) obj.id = uid(kind[0]) + Math.random().toString(36).slice(2, 5); if (!obj.createdAt) { obj.createdAt = now; if (kind === 'products' && !obj.by && IX.me) obj.by = IX.me.name; }
     const i = at.get(obj.id);
     if (i !== undefined) { if (kind === 'products' && num(arr[i].cost) !== num(obj.cost)) costs = true; arr[i] = obj; } else { at.set(obj.id, arr.length); arr.push(obj); }
     Store.queue(kind, obj);

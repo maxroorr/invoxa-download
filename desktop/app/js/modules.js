@@ -138,14 +138,14 @@ function moveCat(kind, ids, mode = 'set') { return new Promise(done => {
 }); }
 /* ================= CATEGORIES PAGE ================= */
 IX.route('categories', v => {
-  let kind = (location.hash.split('-')[1] || 'products'); if (!CAT_KIND[kind]) kind = 'products'; let cq = '';
+  let kind = (location.hash.split('-')[1] || 'products'); if (!CAT_KIND[kind]) kind = 'products'; let cq = ''; const okK = { products: true, expenses: IX.can('spend'), customers: IX.can('bills') }; if (!okK[kind]) kind = 'products';
   const LBL = { products: ['Product Categories', 'box', 'Group Products For Faster POS, Filters And Reports.'], expenses: ['Expense Categories', 'wallet', 'Rent, Salaries, Bills — See Where Money Goes.'], customers: ['Customer Groups', 'users', 'Wholesale, Retail, VIP — Filter And Target Customers.'] };
   const draw = () => {
     const K = CAT_KIND[kind]; const s = IX.S.settings; const all = IX.catList(kind).filter(c => !cq || c.toLowerCase().includes(cq.toLowerCase()));
     const count = c => IX.catCounts(kind)[c] || 0;
     const money = c => kind === 'expenses' ? IX.S.expenses.filter(x => x.category === c).reduce((a, x) => a + num(x.amount), 0) : kind === 'products' ? null : null;
     v.innerHTML = `<div class="page-h"><div><h1>Categories</h1><p>Organise Products, Expenses And Customers With Colour-Coded Categories.</p></div></div>
-      <div class="grid g3" style="margin-bottom:16px">${Object.entries(LBL).map(([k, [l, ic, sub]]) => `<button class="qa ${k === kind ? '' : ''}" data-k="${k}" style="${k === kind ? 'border-color:var(--g);box-shadow:0 0 0 3px var(--glow)' : ''}"><span class="qi"><svg class="i"><use href="#i-${ic}"/></svg></span><span>${l}<small>${IX.catList(k).length} Total · ${sub}</small></span></button>`).join('')}</div>
+      <div class="grid g3" style="margin-bottom:16px">${Object.entries(LBL).filter(([k]) => okK[k]).map(([k, [l, ic, sub]]) => `<button class="qa ${k === kind ? '' : ''}" data-k="${k}" style="${k === kind ? 'border-color:var(--g);box-shadow:0 0 0 3px var(--glow)' : ''}"><span class="qi"><svg class="i"><use href="#i-${ic}"/></svg></span><span>${l}<small>${IX.catList(k).length} Total · ${sub}</small></span></button>`).join('')}</div>
       <div class="card"><div class="card-h"><div><h3>${LBL[kind][0]}</h3><p>Rename, Change Colour Or Remove. Changes Update Every Record Instantly.</p></div>
         <div class="row" style="flex-wrap:nowrap"><div class="search-in" style="width:200px"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="cq" placeholder="Search Categories…" value="${esc(cq)}"></div><input class="in" id="nc" placeholder="New ${kind === 'customers' ? 'Group' : 'Category'} Name" style="max-width:220px"><button class="btn primary" id="ad"><svg class="i"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
         ${all.length ? `<div class="pgrid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr))">${all.map(c => { const col = IX.catColor(c, kind); const n = count(c); const m = money(c);
@@ -213,11 +213,11 @@ IX.prodTags = prodTags;
 
 IX.route('products', v => {
   const s = IX.S.settings; let q = '', view = s.prodView || 'grid', cat = 'All', flt = 'all', cq = '', limit = 72, cur = [];
-  if (s.pendingCat) { cat = s.pendingCat; delete s.pendingCat; }
+  if (s.pendingCat) { cat = s.pendingCat; delete s.pendingCat; } const noC = IX.can('profit') && IX.can('products') && IX.noCost().length; if (noC && location.hash === '#products-nocost') flt = 'nocost';
   v.innerHTML = `<div class="page-h"><div><h1>Products & Stock</h1><p>Live Stock From Every Sale And Purchase — Low-Stock And Expiry Alerts Built In.</p></div>
     <div class="row own"><label class="btn"><svg class="i"><use href="#i-upload"/></svg>Import CSV<input type="file" accept=".csv,text/csv" hidden id="imp"></label><button class="btn" id="exp">Export CSV</button>${IX.feat('rates') ? '<a class="btn" href="#rates">Change Many Rates</a>' : ''}${IX.feat('variants') ? '<a class="btn" href="#variants">Color And Size</a>' : ''}<button class="btn" id="adj">Stock Adjustment</button><button class="btn" id="bulk"><svg class="i"><use href="#i-plus"/></svg>Bulk Add</button><button class="btn primary" id="add"><svg class="i"><use href="#i-plus"/></svg>New Product</button></div></div>
     <div class="grid g4" id="pk" style="margin-bottom:14px"></div>
-    <div class="row" style="margin-bottom:14px"><div class="seg" id="pf"><button data-f="all" class="on">All</button><button data-f="low">Low Stock</button><button data-f="out">Out Of Stock</button><button data-f="service">Services</button><button data-f="exp">Expiring</button></div>
+    <div class="row" style="margin-bottom:14px"><div class="seg" id="pf"><button data-f="all" class="${flt === 'all' ? 'on' : ''}">All</button>${noC ? `<button data-f="nocost" class="${flt === 'nocost' ? 'on' : ''}">No Cost Price (${noC})</button>` : ''}<button data-f="low">Low Stock</button><button data-f="out">Out Of Stock</button><button data-f="service">Services</button><button data-f="exp">Expiring</button></div>
       <div class="grow"></div><div class="search-in" style="width:min(300px,100%)"><svg class="i"><use href="#i-search"/></svg><input class="in sm" id="q" placeholder="Search Name, SKU, Barcode, Category…"></div>
       <div class="seg" id="pv"><button data-v="grid">Cards</button><button data-v="table">Table</button></div></div>
     <div class="row" style="margin-bottom:14px;flex-wrap:nowrap"><div class="search-in" style="width:190px;flex:none"><svg class="i"><use href="#i-tag"/></svg><input class="in sm" id="cq" placeholder="Find Category…" aria-label="Find Category"></div><div class="chips grow" id="pc"></div><button class="btn sm" id="mc"><svg class="i"><use href="#i-tag"/></svg><span>Categories</span></button></div><div id="lst"></div>`;
@@ -234,12 +234,13 @@ IX.route('products', v => {
     return IX.S.products.filter(p => {
       if (cat !== 'All' && !IX.pcats(p).includes(cat)) return false; const st = sm.get(p.id) || 0; if (p.used && st <= 0 && flt !== 'out') return false;
       if (flt === 'low' && (p.service || st > (p.low ?? s.lowStock))) return false; if (flt === 'out' && (p.service || p.used || st > 0)) return false; if (flt === 'service' && !p.service) return false;
+      if (flt === 'nocost' && (p.service || num(p.cost) > 0 || !(num(p.price) > 0) || (p.recipe || []).length)) return false;
       if (flt === 'exp' && !(p.expiry && IX.daysBetween(t, p.expiry) <= warn)) return false;
       if (!kw.length) return true; const hay = (p.name + ' ' + (p.sku || '') + ' ' + (p.barcode || '') + ' ' + IX.pcats(p).join(' ')).toLowerCase(); return kw.every(w => hay.includes(w));
     }).sort((a, b) => a.name.localeCompare(b.name)); };
   const drawList = () => {
     const sm = IX.stockMap(); cur = filtered(); const host = $('#lst', v);
-    if (!cur.length) { host.innerHTML = IX.empty('No Products Here', 'Add Products And Services To Bill Faster And Track Stock Automatically.', '<button class="btn primary" data-addp>Add Product</button> <button class="btn" data-bulkp>Bulk Add</button>'); return; }
+    if (!cur.length) { host.innerHTML = IX.empty('No Products Here', 'Add Products And Services To Bill Faster And Track Stock Automatically.', IX.can('products') ? '<button class="btn primary" data-addp>Add Product</button> <button class="btn" data-bulkp>Bulk Add</button>' : ''); return; }
     const list = cur.slice(0, limit);
     if (view === 'grid') host.innerHTML = `<div class="pgrid">${list.map(p => { const st = sm.get(p.id) || 0; const lv = p.low ?? s.lowStock; const lowp = !p.service && st <= lv; const c0 = IX.pcats(p)[0];
       return `<div class="card pcard" data-id="${p.id}"><div class="ph">${p.img ? `<img src="${p.img}" alt="" loading="lazy">` : `<span class="ini" style="--pc:${IX.catColor(c0)}">${esc(p.name.replace(/[^A-Za-z0-9 ]/g, '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '#')}</span>`}<span class="ptags">${prodTags(p, 2)}</span><span class="stock pill ${p.service ? 'sent' : lowp ? 'overdue' : 'paid'}">${p.service ? 'Service' : esc(IX.fmtN(st, 0) + ' ' + (p.unit || ''))}</span></div>
@@ -262,25 +263,25 @@ IX.route('products', v => {
   $('#bulk', v).onclick = () => IX.bulkAddProducts();
   $('#adj', v).onclick = () => stockAdjust();
   v.addEventListener('click', e => { const c = e.target.closest('[data-id]'); if (c && !e.target.closest('button,.sel-cb')) IX.editProduct(c.dataset.id); if (e.target.closest('[data-addp]')) IX.editProduct(); if (e.target.closest('[data-bulkp]')) IX.bulkAddProducts(); });
-  $('#exp', v).onclick = () => { const sm = IX.stockMap(); IX.saveFile(`Products-${IX.today()}.csv`, IX.toCSV([['Name', 'SKU', 'Barcode', 'Category', 'Unit', 'Cost', 'Price', 'Tax', 'Stock', 'Low Stock Level', 'Expiry', 'Description', 'Service'], ...IX.S.products.map(p => [p.name, p.sku, p.barcode, IX.pcats(p).join(' | '), p.unit, p.cost, p.price, (s.taxes.find(t => t.id === p.tax) || {}).rate || 0, sm.get(p.id) || 0, p.low ?? '', p.expiry || '', p.desc || '', p.service ? 'Yes' : 'No'])]), 'text/csv'); };
+  $('#exp', v).onclick = () => { const sm = IX.stockMap(); IX.saveFile(`Products-${IX.today()}.csv`, IX.toCSV([['Name', 'SKU', 'Barcode', 'Category', 'Unit', ...(IX.can('profit') ? ['Cost'] : []), 'Price', 'Tax', 'Stock', 'Low Stock Level', 'Expiry', 'Description', 'Service'], ...IX.S.products.map(p => [p.name, p.sku, p.barcode, IX.pcats(p).join(' | '), p.unit, ...(IX.can('profit') ? [p.cost] : []), p.price, (s.taxes.find(t => t.id === p.tax) || {}).rate || 0, sm.get(p.id) || 0, p.low ?? '', p.expiry || '', p.desc || '', p.service ? 'Yes' : 'No'])]), 'text/csv'); };
   $('#imp', v).onchange = async e => { const f = e.target.files[0]; if (!f) return; const rows = IX.parseCSV(await f.text()); if (rows.length < 2) { IX.toast('The File Has No Rows.', 'err'); return; }
     const h = rows[0].map(x => x.trim().toLowerCase()); const col = (...n) => h.findIndex(x => n.some(k => x === k || x.includes(k)));
     const ix = { name: col('name', 'product', 'item'), sku: col('sku', 'code'), barcode: col('barcode'), category: col('categor'), unit: col('unit'), cost: col('cost', 'purchase'), price: col('price', 'sale', 'rate'), opening: col('stock', 'qty', 'quantity'), desc: col('description') };
     const byName = new Map(IX.S.products.map(p => [p.name.toLowerCase(), p])); const out = []; let n = 0;
-    for (const r of rows.slice(1)) { const o = { tax: s.defaultTax }; for (const [k, i] of Object.entries(ix)) if (i >= 0) o[k] = (r[i] || '').trim(); if (!o.name) continue; o.cost = num(o.cost); o.price = num(o.price); o.opening = num(o.opening);
+    for (const r of rows.slice(1)) { const o = { tax: s.defaultTax }; for (const [k, i] of Object.entries(ix)) if (i >= 0) o[k] = (r[i] || '').trim(); if (!o.name) continue; o.cost = num(o.cost); o.price = num(o.price); o.opening = IX.can('count') ? num(o.opening) : 0; if (!IX.can('profit')) o.cost = 0;
       const cats = String(o.category || '').split(/[|;]/).map(x => x.trim()).filter(Boolean); delete o.category; IX.setPCats(o, cats);
-      const ex = byName.get(o.name.toLowerCase()); if (ex) { const { opening, ...rest } = o; Object.assign(ex, rest); out.push(ex); } else { out.push(o); byName.set(o.name.toLowerCase(), o); } n++; }
+      const ex = byName.get(o.name.toLowerCase()); if (ex) { /* only the columns that are in the file change an old product */ const { opening, tax, ...rest } = o; if (ix.cost < 0 || !IX.can('profit')) delete rest.cost; if (ix.price < 0) delete rest.price; if (ix.category < 0) { delete rest.category; delete rest.categories; delete rest.cats; } Object.assign(ex, rest); out.push(ex); } else { out.push(o); byName.set(o.name.toLowerCase(), o); } n++; }
     for (const o of out) for (const c of IX.pcats(o)) if (!s.categories.includes(c)) s.categories.push(c);
-    IX.save('settings', s, true); IX.saveMany('products', out); IX.toast(`Imported ${n} Products`); draw(); };
+    IX.save('settings', s, true); IX.saveMany('products', out); IX.me && IX.log && IX.log('Added', { label: 'Products From File', name: String(n) }); IX.toast(`Imported ${n} Products`); draw(); };
   IX.onData = () => { drawKpi(); drawChips(); drawList(); }; draw();
   const delAll = () => cur.map(p => p.id);
-  if (IX.canGo('settings')) IX.selectable(v, { kind: 'products', one: 'Product', many: 'Products', allIds: delAll, extra: [{ k: 'cat', l: 'Change Category', fn: ids => moveCat('products', ids, 'set') }, { k: 'cat2', l: 'Add To Category', fn: ids => moveCat('products', ids, 'add') }] });
+  if (IX.can('products') && !(IX.isView && IX.isView())) IX.selectable(v, { kind: 'products', one: 'Product', many: 'Products', allIds: delAll, extra: [{ k: 'cat', l: 'Change Category', fn: ids => moveCat('products', ids, 'set') }, { k: 'cat2', l: 'Add To Category', fn: ids => moveCat('products', ids, 'add') }] });
 });
 
 /* ---- fast keyboard product entry ---- */
 let addedThisSession = 0;
 IX.editProduct = (id, preset = {}, after) => {
-  if (!IX.can('reports')) { IX.toast('Only The Owner Can Add Or Change Products.', 'err'); return; }
+  if (!IX.can('products')) { IX.toast('You Can Not Add Or Change Products.', 'err'); return; } const cnt = IX.can('count');
   const brOpen = id ? IX.openingOf(IX.get('products', id), IX.branchOn() ? IX.branch() || 'main' : 'main') : 0;
   const s = IX.S.settings; const isNew = !id; let base = id ? IX.clone(IX.get('products', id)) : { name: '', unit: 'Pcs', category: 'General', tax: s.defaultTax, price: 0, cost: 0, opening: 0, ...preset };
   let p = IX.clone(base); const sm = IX.stockMap(); const stock = id ? sm.get(id) || 0 : num(p.opening); if (isNew) addedThisSession = 0;
@@ -290,7 +291,7 @@ IX.editProduct = (id, preset = {}, after) => {
       ${id && !p.service ? `<div class="card" style="margin-top:12px;padding:12px;text-align:center"><div class="dim" style="font-size:12px">In Stock</div><div style="font:700 26px var(--f1)">${esc(IX.fmtN(stock, 0))}</div><div class="dim" style="font-size:12px">${esc(p.unit || '')}</div>${IX.damagedMap().get(id) ? `<div style="font-size:12px;margin-top:6px;color:var(--coral)">${esc(IX.fmtN(IX.damagedMap().get(id), 0))} Damaged</div>` : ''}</div>` : ''}
       ${isNew ? '<div class="dim" id="addedN" style="margin-top:12px;font-size:12.5px;text-align:center" hidden></div>' : ''}</div>
     <div class="fg c2">${F('name', 'Product / Service Name *', 'text', 'autocomplete="off"')}${F('price', 'Sale Price *', 'number')}
-    ${IX.can('profit') ? F('cost', 'Cost Price', 'number') : `<input type="hidden" data-k="cost" value="${esc(p.cost ?? 0)}">`}${isNew ? F('opening', 'Opening Stock', 'number') : `<div class="f"><label>Opening Stock${IX.branchOn() ? ' (' + esc(IX.branchName(IX.branch())) + ')' : ''}</label><input class="in" data-k="opening" type="number" step="any" value="${esc(brOpen)}"></div>`}
+    ${IX.can('profit') ? F('cost', 'Cost Price', 'number') : `<input type="hidden" data-k="cost" value="${esc(p.cost ?? 0)}">`}${!cnt ? `<input type="hidden" data-k="opening" value="${esc(isNew ? 0 : brOpen)}">` : isNew ? F('opening', 'Opening Stock', 'number') : `<div class="f"><label>Opening Stock${IX.branchOn() ? ' (' + esc(IX.branchName(IX.branch())) + ')' : ''}</label><input class="in" data-k="opening" type="number" step="any" value="${esc(brOpen)}"></div>`}
     <div class="f span2"><label>Categories <span class="dim" style="font-weight:500">(Pick One Or More — Type To Search)</span></label><div id="pcatPick"></div></div>
     ${F('sku', 'SKU / Code')}<div class="f"><label>Barcode</label><div class="row" style="flex-wrap:nowrap"><input class="in" data-k="barcode" value="${esc(p.barcode || '')}"><button class="btn sm" id="genbc" type="button">Generate</button></div></div>
     <div class="f"><label>Unit</label><input class="in" data-k="unit" list="unitL" value="${esc(p.unit || '')}"><datalist id="unitL">${s.units.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
@@ -315,7 +316,7 @@ IX.editProduct = (id, preset = {}, after) => {
   m.querySelector('[data-del]')?.addEventListener('click', async () => { if (p.used && IX.S.used.some(u => u.pid === id)) { IX.toast('Delete It From Buy Used Phones.', 'err'); return; } if (await IX.ownerOK('delete') && await IX.confirm('Delete Product?', `${p.name} will be removed. Past documents keep their lines.`, 'Delete')) { IX.remove('products', id); m.close(); } });
   m.querySelector('[data-label]')?.addEventListener('click', () => barcodeLabels(IX.get('products', id)));
   const commit = (next) => {
-    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; p[k] = el.type === 'number' ? (el.value === '' ? (k === 'low' || k === 'checkDays' ? undefined : 0) : num(el.value)) : el.value.trim(); });
+    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; p[k] = el.type === 'number' ? (el.value === '' ? (k === 'low' || k === 'checkDays' ? undefined : 0) : num(el.value)) : el.value.trim(); }); p.cost = num(p.cost); p.opening = num(p.opening);
     p.service = !!p.service; if ('serial' in p) p.serial = !!p.serial && !p.service; if (!num(p.warranty)) delete p.warranty;
     if (p.serial && m.querySelector('#serT')) { const L = [...new Set(m.querySelector('#serT').value.split(/[\s,;]+/).map(IX.imeiKey).filter(Boolean))]; const other = L.find(k => IX.S.products.some(x => x.id !== id && (x.serials || []).includes(k))); if (other) { IX.toast(`${other} Is Already On Another Product.`, 'err'); return; } p.serials = L; }
     if (!p.name) { IX.toast('Name Is Required.', 'err'); m.querySelector('[data-k=name]').focus(); return; }
@@ -329,7 +330,7 @@ IX.editProduct = (id, preset = {}, after) => {
     addedThisSession++; IX.toast(`Saved “${saved.name}” — Add The Next One`); after && after(saved);
     /* fresh form for the next product: keep category, unit, tax and type so only the new details are typed */
     const keep = { units: IX.clone(p.units || []), area: p.area, batched: p.batched, roll: p.roll, hs: p.hs, fbrUom: p.fbrUom, fbrSale: p.fbrSale, unit: p.unit, tax: p.tax, service: p.service, low: p.low, serial: p.serial, warranty: p.warranty }; p = { name: '', price: 0, cost: 0, opening: 0, ...keep }; if (p.low === undefined) delete p.low;
-    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; if (['unit', 'tax', 'service', 'low', 'serial', 'warranty'].includes(k)) return; el.value = ''; });
+    $$('[data-k]', m).forEach(el => { const k = el.dataset.k; if (['unit', 'tax', 'service', 'low', 'serial', 'warranty'].includes(k)) return; el.value = el.type === 'hidden' ? '0' : ''; });
     const im = m.querySelector('#pimg'); im.innerHTML = 'Click To Add<br>Product Image<input type="file" accept="image/*" hidden>'; im.querySelector('input').onchange = async e => { const f = e.target.files[0]; if (!f) return; p.img = await IX.imgToData(f, 220, 'image/jpeg', .82); im.innerHTML = `<img src="${p.img}" alt=""><input type="file" accept="image/*" hidden>`; };
     m.querySelector('#bcPrev')?.remove(); if (m.querySelector('#serT')) m.querySelector('#serT').value = ''; mg(); const an = m.querySelector('#addedN'); if (an) { an.hidden = false; an.textContent = `${addedThisSession} Added This Session`; }
     m.querySelector('.modal-b').scrollTop = 0; m.querySelector('[data-k=name]').focus();
@@ -347,10 +348,10 @@ IX.editProduct = (id, preset = {}, after) => {
 
 /* ---- bulk add: type or paste many products at once, like a spreadsheet ---- */
 IX.bulkAddProducts = () => {
-  const s = IX.S.settings; const COLS = [['name', 'Product Name *', 'text', 'min-width:200px'], ['cats', 'Categories (A | B)', 'text', 'min-width:150px'], ['cost', 'Cost', 'number', 'width:96px'], ['price', 'Sale Price', 'number', 'width:100px'], ['opening', 'Stock', 'number', 'width:80px'], ['unit', 'Unit', 'text', 'width:80px'], ['sku', 'SKU', 'text', 'width:110px']];
+  const s = IX.S.settings; const COLS = [['name', 'Product Name *', 'text', 'min-width:200px'], ['cats', 'Categories (A | B)', 'text', 'min-width:150px'], ['cost', 'Cost', 'number', 'width:96px'], ['price', 'Sale Price', 'number', 'width:100px'], ['opening', 'Stock', 'number', 'width:80px'], ['unit', 'Unit', 'text', 'width:80px'], ['sku', 'SKU', 'text', 'width:110px']].filter(c => (c[0] !== 'cost' || IX.can('profit')) && (c[0] !== 'opening' || IX.can('count')));
   const m = IX.modal({ title: 'Bulk Add Products', size: 'xl', body: `<p class="muted" style="margin:0 0 10px;font-size:13px">Type Row By Row (Enter Moves Down, Tab Moves Right) Or Paste Many Rows Straight From Excel / Google Sheets. Use “|” To Put A Product In More Than One Category.</p>
     <div class="row" style="margin-bottom:10px"><div class="f" style="min-width:200px"><label>Default Category For Empty Rows</label><input class="in sm" id="bcat" list="bcatL" value="General"><datalist id="bcatL">${IX.catList('products').map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-      <label class="switch" style="align-self:end"><input type="checkbox" id="bup" checked>Update Price / Cost If The Name Already Exists</label></div>
+      <label class="switch" style="align-self:end"><input type="checkbox" id="bup" checked>Update The Price If The Name Already Exists</label></div>
     <div class="tbl-wrap" style="max-height:52vh;overflow:auto"><table class="tbl bulk-tbl"><thead><tr><th style="width:34px">#</th>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th style="width:34px"></th></tr></thead><tbody id="bb"></tbody></table></div>
     <div class="row" style="margin-top:10px"><button class="btn sm" id="b10">+ 10 Rows</button><button class="btn sm ghost" id="bclr">Clear All</button><span class="grow"></span><span class="dim" id="bn" style="font-size:13px"></span></div>`,
     foot: '<button class="btn" data-c>Cancel</button><button class="btn primary" data-ok><svg class="i"><use href="#i-check"/></svg>Save All Products</button>' });
@@ -376,13 +377,13 @@ IX.bulkAddProducts = () => {
   m.querySelector('[data-c]').onclick = () => m.close();
   m.querySelector('[data-ok]').onclick = () => {
     const def = m.querySelector('#bcat').value.trim() || 'General'; const upd = m.querySelector('#bup').checked; const byName = new Map(IX.S.products.map(p => [p.name.toLowerCase(), p])); const out = []; let made = 0, updated = 0;
-    for (const r of bb.rows) { const g = k => cell(r, k).value.trim(); const name = g('name'); if (!name) continue;
+    for (const r of bb.rows) { const g = k => (cell(r, k) ? cell(r, k).value.trim() : ''); const name = g('name'); if (!name) continue;
       const cats = g('cats').split(/[|;]/).map(x => x.trim()).filter(Boolean); const ex = byName.get(name.toLowerCase());
       if (ex) { if (!upd) continue; if (g('cost') !== '') ex.cost = num(g('cost')); if (g('price') !== '') ex.price = num(g('price')); if (g('unit')) ex.unit = g('unit'); if (g('sku')) ex.sku = g('sku'); if (cats.length) IX.setPCats(ex, cats); out.push(ex); updated++; continue; }
       const o = { name, unit: g('unit') || 'Pcs', tax: s.defaultTax, cost: num(g('cost')), price: num(g('price')), opening: num(g('opening')), sku: g('sku') }; IX.setPCats(o, cats.length ? cats : [def]); out.push(o); byName.set(name.toLowerCase(), o); made++; }
     if (!out.length) { IX.toast('Add At Least One Product Name.', 'err'); return; }
     let ch = false; for (const o of out) for (const c of IX.pcats(o)) if (!s.categories.includes(c)) { s.categories.push(c); ch = true; } if (ch) IX.save('settings', s, true);
-    IX.saveMany('products', out); m.close(); IX.toast(`${made} Added${updated ? ` · ${updated} Updated` : ''}`);
+    IX.saveMany('products', out); IX.me && IX.log && IX.log(made ? 'Added' : 'Changed', { label: 'Products', name: [made && made + ' New', updated && updated + ' Updated'].filter(Boolean).join(', ') }); m.close(); IX.toast(`${made} Added${updated ? ` · ${updated} Updated` : ''}`);
   };
 };
 function barcodeLabels(p) {
